@@ -1,0 +1,117 @@
+# Sample Jockey
+
+<!-- OWNER DESCRIPTION TEXT GOES HERE: the module owner will type/paste the
+     description of what this module is. The agent replaces this comment block
+     with that verbatim text. Everything below is written by the agent. -->
+
+_Placeholder — module description to be supplied by the owner._
+
+An accessible 16-slot sample player and effects module for VCV Rack 2, built
+with RackAccess compatibility first. Each slot can play a loaded WAV sample or
+process live audio patched into that slot, through up to three assignable
+effects in series. Slots are grouped — Group A (Slots 1–8) and Group B (Slots
+9–16) — and a CV-controllable group crossfader moves between the groups with
+silence at centre, in the Crossfire style.
+
+## Using Sample Jockey with VoiceOver and RackAccess
+
+Sample Jockey uses a focused-editor pattern: the 16 slot rows constantly
+dedicated controls come first in tab order, then a Selected Slot editor section
+edits whichever slot you choose.
+
+**Status field** — tabbable read-only text showing the selected slot’s sample
+and effects.
+
+**Slots 1–16 (each complete, in order):** Trigger input, Audio input, CV 1–3
+(one per effect processor, modulating that processor’s Edit 1), Pitch CV input
+(1V/octave, added to the slot Pitch knob), **Slot N Level** (spoken in dB,
+−90 to +90 dB), and **Slot N Pan** (spoken left/centre/right).
+
+WAV samples load from the context menu, grouped by crossfader group. Decoding
+is flexible: 16-bit, 24-bit, or float WAV at any sample rate, resampled at
+playback; mono files duplicate to stereo. Sample paths are stored in patch
+JSON as absolute paths and reloaded on patch load. When an audio cable is
+patched into a slot, that slot processes the live source instead of its
+sample; unplug it and the sample plays again.
+
+**Selected Slot editor:**
+
+- **Selected Slot** — chooses the slot you are editing (1–16).
+- **Slot Pitch** — −24 to +24 semitones with playback-rate resampling, spoken
+  in semitones; Pitch CV adds at 1 volt per octave.
+- **Slot Play Mode** — One-shot, Loop (trigger toggles), or Gate (loops while
+  the gate is high).
+- **FX 1–3 Type / Mix / Edit 1 / Edit 2 / Edit 3** for the selected slot’s
+  three processors in series. Types are Off plus all 18 shared-port types (16
+  Electribe-style effects from Chorus/Flanger through Short Delay, plus
+  Stutter and Reverse), spoken by name. Mix is percent; edits speak percent
+  (or their per-type named ranges). A rising slot trigger retriggers each
+  processor once (Gate mode: rising edge only).
+
+**Groups and master:**
+
+- **Group A Level** / **Group B Level** — spoken in dB (−90 to +90 dB).
+- **Group Crossfader** with **Group Crossfader CV Mode** (Off / Attenuator /
+  Attenuverter), **Group Crossfader CV Amount** (percent), and a **Tempo Clock
+  Input** with **Tempo Clock Division** (Quarter to 64ths, default 16ths)
+  overriding global Rack BPM for tempo-synced effects. The crossfader curve
+  (Linear default, Logarithmic, Cut) is in the context menu.
+- **Master Level** (dB), **Master Mute**, and **Master Output Protection**
+  (tanh limiting, applied last).
+
+Defaults: all slots empty, One-shot, Pitch 0, all processors Off at 50% mix,
+crossfader at full Group A, group and master levels 0 dB, Master Mute Off,
+Master Output Protection On.
+
+## Controls reference
+
+Per-slot (×16): Level (dB), Pan. Selected-slot editor: Selected Slot, Slot
+Pitch (semitones), Slot Play Mode, and FX 1–3 Type/Mix/Edit 1/Edit 2/Edit 3.
+Groups: Group A/B Level (dB), Group Crossfader, Crossfader CV Mode, Crossfader
+CV Amount (%), Tempo Clock Division. Master: Master Level (dB), Master Mute,
+Master Output Protection.
+
+## Ports
+
+Per slot (×16): Trigger Input, Audio Input, CV 1 Input, CV 2 Input, CV 3 Input,
+Pitch CV Input. Shared: Tempo Clock Input, Group Crossfader CV Input.
+Outputs: Group A Left/Right and Group B Left/Right (pre-crossfader taps after
+Group Level), and Master Left/Right (after the group crossfader and master
+section).
+
+## Building from source
+
+Requirements: [VCV Rack](https://vcvrack.com/) 2.x and the
+[Rack SDK](https://vcvrack.com/downloads/) for your platform, plus GNU Make and a
+C++11 compiler. This plugin has no extra dependencies.
+
+```
+export RACK_DIR=/path/to/Rack-SDK
+make            # build plugin.dylib / plugin.dll / plugin.so
+make dist       # create dist/SampleJockey-<version>-<os>-<cpu>.vcvplugin
+make install    # build and install into your Rack user plugins folder
+```
+
+On Windows, build inside MSYS2 (mingw64 shell) with the Windows Rack SDK.
+GitHub Actions builds all four packages (macOS x64 and ARM64, Windows x64,
+Linux x64) on every push; pushing a tag such as `v1.0.0` publishes them as a
+GitHub Release (the tag must match the version in `plugin.json`).
+
+Design notes live in `docs/` (`Module_Specs.md`, `Accessibility_Notes.md`,
+`Implementation_Plan.md`).
+
+## Installation
+
+Manual install: unzip the `.vcvplugin` package into Rack’s user plugins folder
+(`Documents/Rack2/plugins-mac-arm64/` on macOS ARM64, `plugins-win-x64/` on
+Windows, `plugins-lin-x64/` on Linux), then restart Rack. Or use `make install`
+when building from source.
+
+## Licence and origins
+
+Sample Jockey is free software under the **GNU General Public License v3.0 or
+later** (see the `LICENSE` file). Bundled components: the vendored pinned
+Electribe FX Rack Port v3 snapshot in `src/FxRackPort.hpp/.cpp` (the author’s
+own per-sample ports of the Electribe SX effects, plus Stutter and Reverse),
+and `src/dr_wav.h` (dr_libs WAV loader, public domain or MIT-0; see the
+licence statements at the end of that file).

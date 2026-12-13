@@ -1,0 +1,26 @@
+{
+  "slug": "SampleJockey",
+  "name": "Sample Jockey",
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
+  "brand": "Warrior Audio Labs",
+  "author": "Warrior Audio Labs",
+  "authorEmail": "",
+  "authorUrl": "https://github.com/warrior-audio-labs",
+  "pluginUrl": "https://github.com/warrior-audio-labs/SampleJockey",
+  "manualUrl": "https://github.com/warrior-audio-labs/SampleJockey",
+  "sourceUrl": "https://github.com/warrior-audio-labs/SampleJockey",
+  "donateUrl": "",
+  "changelogUrl": "",
+  "modules": [
+    {
+      "slug": "SampleJockey",
+      "name": "Sample Jockey",
+      "description": "Accessible 16-slot sample player with two crossfader groups, per-slot pitch and effects chains using all 18 shared-port types, live-audio override, and group/master outputs for RackAccess.",
+      "tags": [
+        "Sampler",
+        "Utility"
+      ]
+    }
+  ]
+}
