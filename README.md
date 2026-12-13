@@ -1,10 +1,6 @@
 # Sample Jockey
 
-<!-- OWNER DESCRIPTION TEXT GOES HERE: the module owner will type/paste the
-     description of what this module is. The agent replaces this comment block
-     with that verbatim text. Everything below is written by the agent. -->
-
-_Placeholder — module description to be supplied by the owner._
+This is sample jockey, a VCV Rack  plugin. The idea of this plugin being that you load samples into it and move between them and play them with a CV controlled  crossfader. The crossfader also has effects which can be applied to the samples in interesting ways. I came up with the idea for this plugin after thinking about how DJs interact with their musical ideas. It is completely compatible with the rack access accessibility solution and should be fully accessible to blind users using screen readers. It was vibe-coded with AI, open code specifically. I am not a software developer and I do not claim to be one. If you are a user, feel free to enjoy the plugin and if you notice any bugs or errors, feel free to report them. If you are a developer and feel that you can make a meaningful contribution to the plugin, feel free to submit your contributions for review.
 
 An accessible 16-slot sample player and effects module for VCV Rack 2, built
 with RackAccess compatibility first. Each slot can play a loaded WAV sample or
