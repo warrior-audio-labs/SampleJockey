@@ -13,6 +13,7 @@
 // the JUCE-calibrated +/-1 domain and scaled back by 5 on output, matching
 // the FD16 compressor/warmth scaling precedent in Warrior Audio Labs modules.
 
+#include <cstdint>
 #include <vector>
 
 namespace efxrack {
