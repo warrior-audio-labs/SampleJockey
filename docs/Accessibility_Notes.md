@@ -88,3 +88,32 @@ Submenu contents are rebuilt when they open, so slot names are always current.
 - Normalized 0 to 1 readouts where a real unit (dB, %, semitones, effect parameter units, tempo-note names) exists. All Edit quantities follow the locked real-world Edit Quantity Table in `Module_Specs.md`; the only plain-number readout is the stored position while a processor is Off or Edit 3 is unused
 - Shrinking controls or hiding controls to fit a narrower panel
 - macOS-only sample loading helpers such as Finder clipboard paste, which would break cross-machine compatibility
+
+## Amendment — Polyphony (2026-12-14)
+
+Poly Pitch/Gate jacks sit with the Group-section inputs, created
+after all existing widgets so the locked tab order is preserved
+with the two new names last among inputs ("Poly Pitch Input",
+"Poly Gate Input"); routing mode is a spoken context-menu item
+(Distribute/Broadcast), no hidden gestures. See
+`SampleJockey_Polyphony_Amendment.md`.
+
+## Amendment — Play Buttons, Trigger Groups, MIDI (2026-12-14)
+
+Button bank tabs after all existing controls (appended creation,
+panel position at the widened right end): Trigger Group 1–8
+Buttons, then Slot 1–16 Play Buttons, each a standard latching
+toggle switch (Off/On spoken) so ConFlyp/MIDI-Map can map pads
+onto them directly.
+Assignment menus speak check states. See
+`SampleJockey_Buttons_MIDI_Amendment.md`.
+
+## Amendment — Record, Speed, Slicing, Sequencing (2026-12-14)
+
+New editor controls (Speed/Link, Reverse, Loop Start/End/
+Crossfade, Slice Count/Mode, Record, Pattern, Pattern Length,
+Step editor fields) are appended selected-slot editor params with
+specific spoken names and real-unit quantities (multiplier,
+percent, ms/s where applicable); Slice CV jacks tab after the
+poly/buttons inputs; pattern step selector speaks step-in-bar/bar
+wording. See `SampleJockey_Record_Slicing_Sequencing_Amendment.md`.

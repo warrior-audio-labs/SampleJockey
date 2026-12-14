@@ -297,3 +297,31 @@ On patch load: Rack restores saved param values first, then validate and clamp a
 - A physical MIDI input or MIDI device selection
 - Clipboard/Finder paste loading (macOS-specific)
 - Per-effect DSP algorithms beyond porting the Electribe FX specifications in the following effects session
+
+## Amendment — Polyphony (2026-12-14, design ready, not queued)
+
+See `SampleJockey_Polyphony_Amendment.md`: global poly allocation
+(Distribute/Broadcast) across the 16 mono slots via appended Poly
+Pitch/Gate inputs, mono-override exclusion, Play-Mode rules under
+poly, `polyRouting` JSON. Written and ready for the build queue;
+**not queued and not authorised for build yet**.
+
+## Amendment — Play Buttons, Trigger Groups, MIDI (2026-12-14)
+
+See `SampleJockey_Buttons_MIDI_Amendment.md`: 16 appended slot
+play-button params and 8 trigger-group button params in a widened
+right-end panel bank, 8 assignable trigger groups (multiple
+membership, menu checklists, `triggerGroups` JSON masks), group CV
+trigger jacks, and fixed MIDI mapping (notes 36–43 groups,
+44–59 slots) with ConFlyp/MIDI-Map override via the button
+parameters. Design ready; **not queued yet**.
+
+## Amendment — Record, Speed, Slicing, Sequencing (2026-12-14)
+
+See `SampleJockey_Record_Slicing_Sequencing_Amendment.md`: record
+live audio into slots (threshold/overdub/monitoring), independent
+Speed + Link, Reverse playback, loop trim, clipboard paste loading,
+Break-Mangler-style slicing (Equal/Transient/Manual, Slice CV per
+slot, pitch-selected vs trigger-stepping live selection), and a
+single-pattern-per-slot sequencer (64 steps, focused step editor).
+Design ready; **not queued yet**.

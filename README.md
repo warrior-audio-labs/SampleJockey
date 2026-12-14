@@ -70,10 +70,49 @@ Master Output Protection.
 ## Ports
 
 Per slot (×16): Trigger Input, Audio Input, CV 1 Input, CV 2 Input, CV 3 Input,
-Pitch CV Input. Shared: Tempo Clock Input, Group Crossfader CV Input.
+Pitch CV Input, Slice CV Input. Shared: Tempo Clock Input, Group Crossfader CV
+Input, Poly Pitch Input, Poly Gate Input, Trigger Group 1–8 CV Inputs.
 Outputs: Group A Left/Right and Group B Left/Right (pre-crossfader taps after
 Group Level), and Master Left/Right (after the group crossfader and master
 section).
+
+## Polyphony, buttons, groups, and MIDI (new in 2.1.0)
+
+- **Poly Pitch/Gate inputs** play notes across the 16 slots: the
+  context-menu **Poly Routing** mode Distribute (default: lowest free
+  loaded slot, stealing the earliest when full) or Broadcast (every
+  loaded slot at once). Slots with mono Trigger/Pitch cables patched
+  or live audio patched sit the poly pool out, exactly as before.
+- **Button bank** (right-end panel column, wider panel): eight
+  **Trigger Group** toggle switches with CV jacks, and sixteen
+  **Slot Play Buttons**. Groups are assignable slot sets (context-menu
+  checklists, multiple membership allowed); pressing a group toggle
+  fires every assigned slot. **Group Toggle Mode** (context menu,
+  default Exclusive) forces other groups off when one turns on;
+  Independent layers freely. Every button is a standard switch
+  parameter, so ConFlyp or MIDI-Map can drive them from any pad.
+- **MIDI input** (context-menu device/channel): notes 36–43 trigger
+  Trigger Groups 1–8, notes 44–59 trigger Slots 1–16.
+
+## Recording, slicing, and sequencing (new in 2.1.0)
+
+- **Record live audio into a slot:** Slot Record switch captures the
+  slot’s Audio Input (threshold-armed with pre-roll so attacks are
+  preserved) and commits it as the slot’s sample. Global Record
+  Threshold, Overdub, Input Monitoring, and **Auto Record**
+  (default off: auto-capture on signal, auto-commit after silence).
+  Recorded takes are runtime-only and do not survive patch reload.
+- **Speed** (×0.25–×4) independent of Pitch, with Link Speed/Pitch;
+  **Reverse** playback; **Loop Start/End/Crossfade** trim.
+- **Slicing:** per-slot Slice Count (2–64) and Slice Mode (Equal,
+  Transient, Manual) chop the sample; play slices by Pitch CV/poly
+  note selection, by stepping on each trigger, or by the per-slot
+  **Slice CV** input (0–10 V across the slice range).
+- **Pattern sequencer:** one pattern per slot (up to 64 steps,
+  Tempo Clock synced) with a focused step editor — slice, pitch,
+  volume, reverse, repeat, probability, and mute per step.
+- **Clipboard loading:** sample menus also offer Paste file path
+  from clipboard (guarded cross-platform helper).
 
 ## Building from source
 
