@@ -225,6 +225,9 @@ struct SampleJockey : Module {
 		OVERDUB_PARAM,
 		INPUT_MONITORING_PARAM,
 		AUTO_RECORD_PARAM,
+		// Loop Tempo Sync amendment (appended 2026-12-15, ids at end only)
+		SLOT_LOOP_SYNC_PARAM,
+		SLOT_LOOP_LENGTH_PARAM,
 		PARAMS_LEN
 	};
 
@@ -297,6 +300,9 @@ struct SampleJockey : Module {
 	int storedSliceMode[SLOTS] = {};
 	bool storedPatternOn[SLOTS] = {};
 	int storedPatternLen[SLOTS];
+	bool storedLoopSync[SLOTS] = {};
+	int storedLoopSyncSteps[SLOTS]; // index into {1,2,4,8,16,32,64}
+	int loopSyncPitchMode = 0; // 0 = Tempo Rate Only (default), 1 = Transpose at Sync (context menu)
 	struct PatStep {
 		int slice = 0;
 		float pitch = 0.f;
@@ -703,6 +709,8 @@ struct SampleJockey : Module {
 	int lastSliceMode = -1;
 	int lastPatternOn = -1;
 	int lastPatternLen = -1;
+	int lastLoopSync = -1;
+	int lastLoopSyncLen = -1;
 	int lastStepSel = -1;
 	int lastStepSlice = -1;
 	int lastStepPitch = -1;
@@ -870,6 +878,9 @@ struct SampleJockey : Module {
 		configSwitch(OVERDUB_PARAM, 0.f, 1.f, 0.f, "Overdub", {"Off", "On"});
 		configSwitch(INPUT_MONITORING_PARAM, 0.f, 1.f, 0.f, "Input Monitoring", {"Off", "On"});
 		configSwitch(AUTO_RECORD_PARAM, 0.f, 1.f, 0.f, "Auto Record", {"Off", "On"});
+	configSwitch(SLOT_LOOP_SYNC_PARAM, 0.f, 1.f, 1.f, "Slot Loop Sync", {"Off", "On"});
+	configSwitch(SLOT_LOOP_LENGTH_PARAM, 0.f, 6.f, 2.f, "Slot Loop Sync Length", {"1 step", "2 steps", "4 steps", "8 steps", "16 steps (1 bar at 16ths)", "32 steps", "64 steps"});
+	paramQuantities[SLOT_LOOP_LENGTH_PARAM]->snapEnabled = true;
 
 		configInput(GROUP_CROSSFADER_CV_INPUT, "Group Crossfader CV Input");
 		configInput(TEMPO_CLOCK_INPUT, "Tempo Clock Input");
@@ -920,6 +931,8 @@ struct SampleJockey : Module {
 			storedSliceMode[s] = 0;
 			storedPatternOn[s] = false;
 			storedPatternLen[s] = 16;
+			storedLoopSync[s] = true;
+			storedLoopSyncSteps[s] = 2;
 			sliceDirty[s] = true;
 			for (int st = 0; st < 64; st++) {
 				PatStep d;
@@ -1010,6 +1023,8 @@ struct SampleJockey : Module {
 			params[SLOT_SLICE_MODE_PARAM].setValue((float) storedSliceMode[sel]);
 			params[SLOT_PATTERN_PARAM].setValue(storedPatternOn[sel] ? 1.f : 0.f);
 			params[SLOT_PATTERN_LENGTH_PARAM].setValue((float) storedPatternLen[sel]);
+			params[SLOT_LOOP_SYNC_PARAM].setValue(storedLoopSync[sel] ? 1.f : 0.f);
+			params[SLOT_LOOP_LENGTH_PARAM].setValue((float) storedLoopSyncSteps[sel]);
 			lastSpeed = storedSpeed[sel];
 			lastLink = storedLink[sel] ? 1 : 0;
 			lastReverse = storedReverse[sel] ? 1 : 0;
@@ -1020,6 +1035,8 @@ struct SampleJockey : Module {
 			lastSliceMode = storedSliceMode[sel];
 			lastPatternOn = storedPatternOn[sel] ? 1 : 0;
 			lastPatternLen = storedPatternLen[sel];
+			lastLoopSync = storedLoopSync[sel] ? 1 : 0;
+			lastLoopSyncLen = storedLoopSyncSteps[sel];
 			int stepNow = clampi((int) std::round(sanitizef(rawParam(STEP_SELECT_PARAM))), 0, 63);
 			loadStepFields(sel, stepNow);
 			lastSelectedSlot = sel;
@@ -1091,6 +1108,10 @@ struct SampleJockey : Module {
 		if (pon != lastPatternOn) { storedPatternOn[sel] = pon > 0; lastPatternOn = pon; }
 		int plen = syncIntParam(SLOT_PATTERN_LENGTH_PARAM, lastPatternLen < 0 ? storedPatternLen[sel] : lastPatternLen, 1, 64);
 		if (plen != lastPatternLen) { storedPatternLen[sel] = plen; lastPatternLen = plen; }
+		int lsync = syncIntParam(SLOT_LOOP_SYNC_PARAM, lastLoopSync < 0 ? (storedLoopSync[sel] ? 1 : 0) : lastLoopSync, 0, 1);
+		if (lsync != lastLoopSync) { storedLoopSync[sel] = lsync > 0; lastLoopSync = lsync; }
+		int llen = syncIntParam(SLOT_LOOP_LENGTH_PARAM, lastLoopSyncLen < 0 ? storedLoopSyncSteps[sel] : lastLoopSyncLen, 0, 6);
+		if (llen != lastLoopSyncLen) { storedLoopSyncSteps[sel] = llen; lastLoopSyncLen = llen; }
 		// Step editor: select change reloads (no writeback that call), else direct writeback.
 		int stepNow = clampi((int) std::round(sanitizef(rawParam(STEP_SELECT_PARAM))), 0, 63);
 		if (stepNow != lastStepSel) {
@@ -1804,6 +1825,24 @@ struct SampleJockey : Module {
 					lo = 0.0;
 					hi = frames;
 				}
+				// Loop Tempo Sync amendment: in free loop modes (not
+				// pattern playback), fit the region to whole tempo steps.
+				if (storedLoopSync[s] && !rt.patActive && mode != 0 && hi > lo) {
+					static const double syncPpb[8] = {1, 2, 3, 4, 6, 8, 12, 16};
+					static const int syncStepsLut[7] = {1, 2, 4, 8, 16, 32, 64};
+					double stepSec;
+					if (tempoSource.validNow(time) && tempoSource.lastInterval > 0.0) {
+						stepSec = tempoSource.lastInterval;
+					} else {
+						int div = clampi((int) std::round(paramVal(TEMPO_CLOCK_DIVISION_PARAM)), 0, 7);
+						stepSec = 60.0 / (effectiveBpm() * syncPpb[div]);
+					}
+					double steps = (double) syncStepsLut[clampi(storedLoopSyncSteps[s], 0, 6)];
+					double fitAdv = (hi - lo) / std::max(1.0, steps * stepSec * engineSr);
+					adv = (loopSyncPitchMode == 1) ? fitAdv * pitchRate : fitAdv;
+					if (!std::isfinite(adv) || adv < 0.0)
+						adv = 0.0;
+				}
 				double readPosD = std::min(std::max(rt.position, 0.0), std::max(0.0, frames - 1.0));
 				srcL = cubicInterp(buf->left, readPosD);
 				srcR = cubicInterp(buf->right, readPosD);
@@ -2173,6 +2212,7 @@ struct SampleJockey : Module {
 			json_array_append_new(tgJ, json_integer(groupMask[s]));
 		json_object_set_new(rootJ, "triggerGroups", tgJ);
 		json_object_set_new(rootJ, "groupToggleMode", json_integer(groupToggleMode));
+		json_object_set_new(rootJ, "loopSyncPitchMode", json_integer(loopSyncPitchMode));
 		if (auto* mj = midiInput.toJson())
 			json_object_set_new(rootJ, "midiInput", mj);
 		json_object_set_new(rootJ, "midiInChannel", json_integer(midiInChannel));
@@ -2218,6 +2258,8 @@ struct SampleJockey : Module {
 		json_t* smJ = json_array();
 		json_t* ponJ = json_array();
 		json_t* plenJ = json_array();
+		json_t* lsyncJ = json_array();
+		json_t* llenJ = json_array();
 		for (int s = 0; s < SLOTS; s++) {
 			json_array_append_new(spdJ, json_real(storedSpeed[s]));
 			json_array_append_new(lnkJ, json_integer(storedLink[s] ? 1 : 0));
@@ -2229,6 +2271,8 @@ struct SampleJockey : Module {
 			json_array_append_new(smJ, json_integer(storedSliceMode[s]));
 			json_array_append_new(ponJ, json_integer(storedPatternOn[s] ? 1 : 0));
 			json_array_append_new(plenJ, json_integer(storedPatternLen[s]));
+			json_array_append_new(lsyncJ, json_integer(storedLoopSync[s] ? 1 : 0));
+			json_array_append_new(llenJ, json_integer(storedLoopSyncSteps[s]));
 		}
 		json_object_set_new(rootJ, "slotSpeed", spdJ);
 		json_object_set_new(rootJ, "slotLink", lnkJ);
@@ -2240,6 +2284,8 @@ struct SampleJockey : Module {
 		json_object_set_new(rootJ, "sliceMode", smJ);
 		json_object_set_new(rootJ, "patternOn", ponJ);
 		json_object_set_new(rootJ, "patternLen", plenJ);
+		json_object_set_new(rootJ, "loopSync", lsyncJ);
+		json_object_set_new(rootJ, "loopSyncSteps", llenJ);
 		json_t* patJ = json_array();
 		for (int s = 0; s < SLOTS; s++) {
 			json_t* stepsJ = json_array();
@@ -2296,6 +2342,9 @@ struct SampleJockey : Module {
 		json_t* gtmJ = json_object_get(rootJ, "groupToggleMode");
 		if (gtmJ && json_is_number(gtmJ))
 			groupToggleMode = clampi((int) std::round(json_number_value(gtmJ)), 0, 1);
+		json_t* lspJ = json_object_get(rootJ, "loopSyncPitchMode");
+		if (lspJ && json_is_number(lspJ))
+			loopSyncPitchMode = clampi((int) std::round(json_number_value(lspJ)), 0, 1);
 		if (auto* mj = json_object_get(rootJ, "midiInput"))
 			midiInput.fromJson(mj);
 		json_t* micJ = json_object_get(rootJ, "midiInChannel");
@@ -2344,6 +2393,8 @@ struct SampleJockey : Module {
 			storedSliceMode[s] = getIntVal(json_object_get(rootJ, "sliceMode"), s, 0, 0, 3);
 			storedPatternOn[s] = getIntVal(json_object_get(rootJ, "patternOn"), s, 0, 0, 1) > 0;
 			storedPatternLen[s] = getIntVal(json_object_get(rootJ, "patternLen"), s, 16, 1, 64);
+			storedLoopSync[s] = getIntVal(json_object_get(rootJ, "loopSync"), s, 1, 0, 1) > 0;
+			storedLoopSyncSteps[s] = getIntVal(json_object_get(rootJ, "loopSyncSteps"), s, 2, 0, 6);
 			sliceDirty[s] = true;
 			json_t* stepsJ = nullptr;
 			json_t* patJ = json_object_get(rootJ, "patterns");
@@ -2581,6 +2632,8 @@ struct SampleJockeyWidget : ModuleWidget {
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 270.f), module, SampleJockey::STEP_REPEAT_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 270.f), module, SampleJockey::STEP_PROBABILITY_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(816.f, 270.f), module, SampleJockey::STEP_MUTE_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(868.f, 270.f), module, SampleJockey::SLOT_LOOP_SYNC_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 270.f), module, SampleJockey::SLOT_LOOP_LENGTH_PARAM));
 		addInput(createInputCentered<PJ301MPort>(Vec(1215.f, 250.f), module, SampleJockey::SLOT1_SLICE_CV_INPUT));
 		addInput(createInputCentered<PJ301MPort>(Vec(1275.f, 250.f), module, SampleJockey::SLOT2_SLICE_CV_INPUT));
 		addInput(createInputCentered<PJ301MPort>(Vec(1215.f, 282.f), module, SampleJockey::SLOT3_SLICE_CV_INPUT));
@@ -2697,6 +2750,10 @@ struct SampleJockeyWidget : ModuleWidget {
 			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
 			m->groupToggleMode = v;
 		}, {"Exclusive", "Independent"});
+		checklist("Loop Sync Pitch", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->loopSyncPitchMode; }, [=](int v) {
+			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+			m->loopSyncPitchMode = v;
+		}, {"Tempo Rate Only", "Transpose at Sync"});
 		menu->addChild(createSubmenuItem("Trigger Groups", "", [=](Menu* sub) {
 			for (int g = 0; g < 8; g++) {
 				sub->addChild(createSubmenuItem(string::f("Trigger Group %d", g + 1), "", [=](Menu* sub2) {
