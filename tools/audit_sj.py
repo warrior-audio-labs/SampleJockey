@@ -33,8 +33,8 @@ for p in range(3):
     for lab, x, r in [("Type", 712, 14), ("Mix", 764, 14), ("E1", 816, 14), ("E2", 868, 14), ("E3", 920, 14)]:
         widgets.append((f"FX{p+1}{lab}", x, y, r))
 # Phase 3 editor rows.
-rows = {110: [712, 764, 816, 868, 920, 972], 150: [712, 764, 816, 868, 920],
-        190: [712, 764, 816, 868, 920], 230: [712, 764, 816, 868, 920], 262: [712, 764, 816]}
+rows = {110: [712, 764, 816, 868, 920, 972], 150: [712, 764, 816, 868, 920, 972],
+        190: [712, 764, 816, 868, 920, 972], 230: [712, 764, 816, 868, 920], 262: [712, 764, 816]}
 for y, xs in rows.items():
     for x in xs:
         widgets.append((f"Ed{x}_{y}", x, y, 14))
@@ -61,25 +61,25 @@ for a, b in itertools.combinations(widgets, 2):
         fail.append(f"OVERLAP {a[0]} / {b[0]}")
 
 # Enum counts: compute from definition patterns in source.
-params_len = 16 * 2 + 1 + 1 + 1 + 3 * 5 + 9 + 24 + 24  # slots + sel/pitch/mode + fx + group(6)+master(3) + buttons + phase3
+params_len = 16 * 2 + 1 + 1 + 1 + 3 * 5 + 9 + 24 + 24 + 2  # slots + sel/pitch/mode + fx + group(6)+master(3) + buttons + phase3 + beat-quantize globals
 inputs_len = 16 * 6 + 2 + 2 + 8 + 16
-if params_len != 107:
-    fail.append(f"expected 107 params by construction, got {params_len}")
+if params_len != 109:
+    fail.append(f"expected 109 params by construction, got {params_len}")
 if inputs_len != 124:
     fail.append(f"expected 124 inputs by construction, got {inputs_len}")
 for tok in ["POLY_PITCH_INPUT", "POLY_GATE_INPUT", "SLOT1_BUTTON_PARAM", "GROUP8_BUTTON_PARAM",
-            "SLOT1_SLICE_CV_INPUT", "SLOT_RECORD_PARAM", "AUTO_RECORD_PARAM", "STEP_MUTE_PARAM",
+            "SLOT1_SLICE_CV_INPUT", "SLOT_RECORD_PARAM", "AUTO_RECORD_PARAM", "STEP_MUTE_PARAM", "RECORD_LENGTH_BEATS_PARAM", "BEAT_QUANTIZE_RECORD_PARAM",
             "slotGroupMask" if False else "groupMask", "processPoly()", "processGroups()", "processMidi(", "processPatterns(", "commitRecording("]:
     if tok not in cpp:
         fail.append(f"missing token {tok}")
 
 man = json.loads((ROOT / "plugin.json").read_text())
-if man.get("version") != "2.0.0":
-    fail.append(f"manifest version {man.get('version')} != 2.0.0 (ABI gate)")
+if man.get("version") != "2.3.0":
+    fail.append(f"manifest version {man.get('version')} != 2.3.0 (ABI gate)")
 
 if fail:
     print("AUDIT FAIL:")
     for f in fail[:20]:
         print(" -", f)
     sys.exit(1)
-print(f"AUDIT CLEAN: {len(widgets)} widgets in {W}x{H} panel, bounds/overlaps OK; params=107 inputs=124 (by construction)")
+print(f"AUDIT CLEAN: {len(widgets)} widgets in {W}x{H} panel, bounds/overlaps OK; params=109 inputs=124 (by construction)")

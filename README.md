@@ -111,6 +111,11 @@ section).
 - **Pattern sequencer:** one pattern per slot (up to 64 steps,
   Tempo Clock synced) with a focused step editor — slice, pitch,
   volume, reverse, repeat, probability, and mute per step.
+- **Beat Quantize Record** (global switch, default Off, added v2.3.0):
+  with Record Length Beats (1–32, default 4), threshold still starts
+  the take (pre-roll preserved), and capture auto-commits at exactly
+  that many beats — or earlier on 500 ms of silence, trimmed back to
+  the last audio above threshold −6 dB so no silent tail is baked in.
 - **Clipboard loading:** sample menus also offer Paste file path
   from clipboard (guarded cross-platform helper).
 

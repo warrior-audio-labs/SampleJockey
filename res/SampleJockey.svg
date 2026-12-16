@@ -82,11 +82,13 @@
   <text x="816" y="126" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Record</text>
   <text x="868" y="126" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Pattern</text>
   <text x="920" y="126" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Pat Length</text>
+  <text x="972" y="126" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Rec Beats</text>
   <text x="712" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Rec Thresh</text>
   <text x="764" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Transient</text>
   <text x="816" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Overdub</text>
   <text x="868" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Monitoring</text>
   <text x="920" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Auto Rec</text>
+  <text x="972" y="166" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Beat Quant</text>
   <text x="712" y="206" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Step</text>
   <text x="764" y="206" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Step Slice</text>
   <text x="816" y="206" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Step Pitch</text>

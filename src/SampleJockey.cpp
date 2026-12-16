@@ -228,6 +228,9 @@ struct SampleJockey : Module {
 		// Loop Tempo Sync amendment (appended 2026-12-15, ids at end only)
 		SLOT_LOOP_SYNC_PARAM,
 		SLOT_LOOP_LENGTH_PARAM,
+		// Beat-Quantize Recording amendment (appended 2026-12-16, ids at end only)
+		RECORD_LENGTH_BEATS_PARAM,
+		BEAT_QUANTIZE_RECORD_PARAM,
 		PARAMS_LEN
 	};
 
@@ -635,6 +638,11 @@ struct SampleJockey : Module {
 		bool patTrigRev = false;
 		int patTrigRepeat = 1;
 		int recState = 0; // 0 idle, 1 armed manual, 2 armed auto, 3 capturing
+		// Beat-Quantize Recording amendment state.
+		bool quantActive = false;
+		long long quantTargetFrames = 0;
+		long long quantCaptured = 0;
+		int quantLastAbove = -1;
 		bool recAutoOrigin = false;
 		std::vector<float> recBuf;
 		std::vector<float> preBuf;
@@ -881,6 +889,9 @@ struct SampleJockey : Module {
 	configSwitch(SLOT_LOOP_SYNC_PARAM, 0.f, 1.f, 1.f, "Slot Loop Sync", {"Off", "On"});
 	configSwitch(SLOT_LOOP_LENGTH_PARAM, 0.f, 6.f, 2.f, "Slot Loop Sync Length", {"1 step", "2 steps", "4 steps", "8 steps", "16 steps (1 bar at 16ths)", "32 steps", "64 steps"});
 	paramQuantities[SLOT_LOOP_LENGTH_PARAM]->snapEnabled = true;
+		configParam(RECORD_LENGTH_BEATS_PARAM, 1.f, 32.f, 4.f, "Record Length Beats", " beats");
+		paramQuantities[RECORD_LENGTH_BEATS_PARAM]->snapEnabled = true;
+		configSwitch(BEAT_QUANTIZE_RECORD_PARAM, 0.f, 1.f, 0.f, "Beat Quantize Record", {"Off", "On"});
 
 		configInput(GROUP_CROSSFADER_CV_INPUT, "Group Crossfader CV Input");
 		configInput(TEMPO_CLOCK_INPUT, "Tempo Clock Input");
@@ -1618,7 +1629,7 @@ struct SampleJockey : Module {
 			runtime[s].recBuf.push_back(cubicInterp(buf->left, (double) i * step));
 	}
 
-	void commitRecording(int s) {
+	void commitRecording(int s, bool quantizeCommit = false) {
 		SlotRuntime& rt = runtime[s];
 		if (!rt.recBuf.empty()) {
 			auto nd = std::make_shared<DecodedSample>();
@@ -1631,12 +1642,24 @@ struct SampleJockey : Module {
 			sampleBuffers[s] = nd;
 			samplePaths[s].clear();
 			sliceDirty[s] = true;
+			if (quantizeCommit) {
+				storedLoopStart[s] = 0.f;
+				storedLoopEnd[s] = 1.f;
+				if (s == selectedSlot) {
+					params[SLOT_LOOP_START_PARAM].setValue(0.f);
+					params[SLOT_LOOP_END_PARAM].setValue(1.f);
+				}
+			}
 			rt.stop();
 		}
 		rt.recBuf.clear();
 		rt.recState = 0;
 		rt.recAutoOrigin = false;
 		rt.recSilence = 0;
+		rt.quantActive = false;
+		rt.quantTargetFrames = 0;
+		rt.quantCaptured = 0;
+		rt.quantLastAbove = -1;
 		if (recSlotManual == s)
 			recSlotManual = -1;
 	}
@@ -1670,7 +1693,10 @@ struct SampleJockey : Module {
 				rt.recSr = args.sampleRate;
 			}
 			float thrLin = std::pow(10.f, clampf(paramVal(RECORD_THRESHOLD_PARAM), -60.f, 0.f) / 20.f);
+			bool beatQuant = paramVal(BEAT_QUANTIZE_RECORD_PARAM) > 0.5f;
 			if ((rt.recState == 1 || rt.recState == 2) && recConn && std::fabs(recIn) >= thrLin) {
+				if (beatQuant)
+					rt.recBuf.clear(); // quantize ignores overdub seed (fresh take)
 				int preN = (int) rt.preBuf.size();
 				if (preN > 0 && rt.preCount > 0) {
 					int startIdx = rt.preIdx - rt.preCount;
@@ -1682,15 +1708,46 @@ struct SampleJockey : Module {
 				rt.recState = 3;
 				rt.recSr = args.sampleRate;
 				rt.recSilence = 0;
+				if (beatQuant) {
+					int beats = clampi((int) std::round(paramVal(RECORD_LENGTH_BEATS_PARAM)), 1, 32);
+					double eff = (double) effectiveBpm();
+					double srNow = args.sampleRate > 0.0 ? args.sampleRate : 44100.0;
+					rt.quantTargetFrames = std::max(1LL, std::llround((double) beats * 60.0 / eff * srNow));
+					rt.quantCaptured = 0;
+					rt.quantLastAbove = rt.recBuf.empty() ? -1 : (int) rt.recBuf.size() - 1;
+					rt.quantActive = true;
+				} else {
+					rt.quantActive = false;
+				}
 			}
 			if (rt.recState == 3 && recConn) {
 				rt.recBuf.push_back(recIn);
-				if (std::fabs(recIn) < thrLin * 0.5f)
-					rt.recSilence++;
-				else
+				float trimLin = thrLin * 0.5f; // threshold -6.02 dB
+				if (std::fabs(recIn) >= trimLin) {
 					rt.recSilence = 0;
-				if (rt.recAutoOrigin && rt.recSilence > (int) (args.sampleRate * 0.5))
+					if (rt.quantActive)
+						rt.quantLastAbove = (int) rt.recBuf.size() - 1;
+				} else {
+					rt.recSilence++;
+				}
+				if (beatQuant && rt.quantActive) {
+					rt.quantCaptured++;
+					if (rt.quantCaptured >= rt.quantTargetFrames) {
+						bool wasAuto = rt.recAutoOrigin;
+						commitRecording(s, true);
+						if (!wasAuto && s == selectedSlot)
+							params[SLOT_RECORD_PARAM].setValue(0.f);
+					} else if (rt.recSilence > (int) (args.sampleRate * 0.5)) {
+						if (rt.quantLastAbove >= 0 && rt.quantLastAbove + 1 < (int) rt.recBuf.size())
+							rt.recBuf.resize((size_t) rt.quantLastAbove + 1);
+						bool wasAuto = rt.recAutoOrigin;
+						commitRecording(s, true);
+						if (!wasAuto && s == selectedSlot)
+							params[SLOT_RECORD_PARAM].setValue(0.f);
+					}
+				} else if (rt.recAutoOrigin && rt.recSilence > (int) (args.sampleRate * 0.5)) {
 					commitRecording(s);
+				}
 			}
 		}
 
@@ -2619,11 +2676,13 @@ struct SampleJockeyWidget : ModuleWidget {
 		addParam(createParamCentered<CKSS>(Vec(816.f, 150.f), module, SampleJockey::SLOT_RECORD_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(868.f, 150.f), module, SampleJockey::SLOT_PATTERN_PARAM));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 150.f), module, SampleJockey::SLOT_PATTERN_LENGTH_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(972.f, 150.f), module, SampleJockey::RECORD_LENGTH_BEATS_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 190.f), module, SampleJockey::RECORD_THRESHOLD_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 190.f), module, SampleJockey::TRANSIENT_THRESHOLD_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(816.f, 190.f), module, SampleJockey::OVERDUB_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(868.f, 190.f), module, SampleJockey::INPUT_MONITORING_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(920.f, 190.f), module, SampleJockey::AUTO_RECORD_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(972.f, 190.f), module, SampleJockey::BEAT_QUANTIZE_RECORD_PARAM));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 230.f), module, SampleJockey::STEP_SELECT_PARAM));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(764.f, 230.f), module, SampleJockey::STEP_SLICE_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(816.f, 230.f), module, SampleJockey::STEP_PITCH_PARAM));
