@@ -22,6 +22,8 @@
   <text x="640" y="58" font-family="Arial, sans-serif" font-size="7" fill="#b9c8d4" text-anchor="middle">16</text>
 
   <text x="782" y="44" font-family="Arial, sans-serif" font-size="9" font-weight="bold" fill="#dfe9f0" text-anchor="middle">Selected Slot Editor</text>
+  <text x="902" y="56" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Level</text>
+  <text x="962" y="56" font-family="Arial, sans-serif" font-size="8" fill="#dfe9f0" text-anchor="middle">Pan</text>
   <text x="694" y="294" font-family="Arial, sans-serif" font-size="7" fill="#b9c8d4" text-anchor="end">FX 1</text>
   <text x="694" y="332" font-family="Arial, sans-serif" font-size="7" fill="#b9c8d4" text-anchor="end">FX 2</text>
   <text x="694" y="370" font-family="Arial, sans-serif" font-size="7" fill="#b9c8d4" text-anchor="end">FX 3</text>

@@ -231,6 +231,9 @@ struct SampleJockey : Module {
 		// Beat-Quantize Recording amendment (appended 2026-12-16, ids at end only)
 		RECORD_LENGTH_BEATS_PARAM,
 		BEAT_QUANTIZE_RECORD_PARAM,
+		// Focused selected-slot editor (2026-12-19, ids appended for compatibility)
+		SLOT_LEVEL_PARAM,
+		SLOT_PAN_PARAM,
 		PARAMS_LEN
 	};
 
@@ -291,6 +294,9 @@ struct SampleJockey : Module {
 	int storedPitch[SLOTS] = {};
 	int storedPlayMode[SLOTS] = {};
 	int selectedSlot = 0;
+	// Focused selected-slot level/pan (2026-12-19). Per-slot values stored here; UI edits selected slot.
+	float storedLevelDb[SLOTS] = {};
+	float storedPan[SLOTS] = {};
 
 	// Record/Slicing/Sequencing amendment stored state (per slot).
 	float storedSpeed[SLOTS];
@@ -701,6 +707,8 @@ struct SampleJockey : Module {
 	int lastSelectedSlot = -1;
 	int lastPitch = std::numeric_limits<int>::min();
 	int lastPlayMode = -1;
+	float lastLevelDb = std::numeric_limits<float>::quiet_NaN();
+	float lastPan = std::numeric_limits<float>::quiet_NaN();
 	int lastFxType[PROCS] = {-1, -1, -1};
 	float lastFxMix[PROCS] = {-1.f, -1.f, -1.f};
 	float lastFxEdit1[PROCS] = {-1.f, -1.f, -1.f};
@@ -791,8 +799,6 @@ struct SampleJockey : Module {
 
 		for (int s = 0; s < SLOTS; s++) {
 			int n = s + 1;
-			configParam<GainDbParamQuantity>(slotParamId(s, SLOT_LEVEL), -90.f, 90.f, 0.f, string::f("Slot %d Level", n));
-			configParam<PanParamQuantity>(slotParamId(s, SLOT_PAN), -1.f, 1.f, 0.f, string::f("Slot %d Pan", n));
 			configInput(slotInputId(s, SLOT_TRIGGER_IN), string::f("Slot %d Trigger Input", n));
 			configInput(slotInputId(s, SLOT_AUDIO_IN), string::f("Slot %d Audio Input", n));
 			configInput(slotInputId(s, SLOT_CV1_IN), string::f("Slot %d CV 1 Input", n));
@@ -807,6 +813,8 @@ struct SampleJockey : Module {
 		configParam<SemitonesQuantity>(SLOT_PITCH_PARAM, -24.f, 24.f, 0.f, "Slot Pitch");
 		paramQuantities[SLOT_PITCH_PARAM]->snapEnabled = true;
 		configSwitch(SLOT_PLAY_MODE_PARAM, 0.f, 2.f, 0.f, "Slot Play Mode", {"One-shot", "Loop", "Gate"});
+		configParam<GainDbParamQuantity>(SLOT_LEVEL_PARAM, -90.f, 90.f, 0.f, "Slot Level");
+		configParam<PanParamQuantity>(SLOT_PAN_PARAM, -1.f, 1.f, 0.f, "Slot Pan");
 		paramQuantities[SLOT_PLAY_MODE_PARAM]->snapEnabled = true;
 
 		float editDefault = 64.f / 127.f;
@@ -932,6 +940,8 @@ struct SampleJockey : Module {
 		for (int s = 0; s < SLOTS; s++) {
 			storedPitch[s] = 0;
 			storedPlayMode[s] = 0;
+			storedLevelDb[s] = 0.f;
+			storedPan[s] = 0.f;
 			storedSpeed[s] = 0.5f;
 			storedLink[s] = false;
 			storedReverse[s] = false;
@@ -1010,6 +1020,8 @@ struct SampleJockey : Module {
 			selectedSlot = sel;
 			params[SLOT_PITCH_PARAM].setValue((float) storedPitch[sel]);
 			params[SLOT_PLAY_MODE_PARAM].setValue((float) storedPlayMode[sel]);
+			params[SLOT_LEVEL_PARAM].setValue(storedLevelDb[sel]);
+			params[SLOT_PAN_PARAM].setValue(storedPan[sel]);
 			for (int p = 0; p < PROCS; p++) {
 				params[fxEditorParamId(p, FX_TYPE)].setValue((float) storedFx[sel][p].type);
 				params[fxEditorParamId(p, FX_MIX)].setValue(storedFx[sel][p].mix);
@@ -1024,6 +1036,8 @@ struct SampleJockey : Module {
 			}
 			lastPitch = storedPitch[sel];
 			lastPlayMode = storedPlayMode[sel];
+			lastLevelDb = storedLevelDb[sel];
+			lastPan = storedPan[sel];
 			params[SLOT_SPEED_PARAM].setValue(storedSpeed[sel]);
 			params[SLOT_LINK_PARAM].setValue(storedLink[sel] ? 1.f : 0.f);
 			params[SLOT_REVERSE_PARAM].setValue(storedReverse[sel] ? 1.f : 0.f);
@@ -1068,6 +1082,10 @@ struct SampleJockey : Module {
 			lastPlayMode = mode;
 			stopSlotForModeChange(sel);
 		}
+		float lvl = syncFloatParam(SLOT_LEVEL_PARAM, std::isfinite(lastLevelDb) ? lastLevelDb : storedLevelDb[sel], -90.f, 90.f);
+		if (lvl != lastLevelDb) { storedLevelDb[sel] = lvl; lastLevelDb = lvl; }
+		float pan = syncFloatParam(SLOT_PAN_PARAM, std::isfinite(lastPan) ? lastPan : storedPan[sel], -1.f, 1.f);
+		if (pan != lastPan) { storedPan[sel] = pan; lastPan = pan; }
 		for (int p = 0; p < PROCS; p++) {
 			int type = syncIntParam(fxEditorParamId(p, FX_TYPE), lastFxType[p] < 0 ? storedFx[sel][p].type : lastFxType[p], 0, 18);
 			if (type != lastFxType[p]) {
@@ -1150,6 +1168,8 @@ struct SampleJockey : Module {
 		lastSelectedSlot = -1;
 		lastPitch = std::numeric_limits<int>::min();
 		lastPlayMode = -1;
+		lastLevelDb = std::numeric_limits<float>::quiet_NaN();
+		lastPan = std::numeric_limits<float>::quiet_NaN();
 		lastSpeed = -1.f;
 		lastLink = -1;
 		lastReverse = -1;
@@ -2009,8 +2029,8 @@ struct SampleJockey : Module {
 			sigR = sanitizef(sigR * (1.f - mix) + wetR * mix);
 		}
 
-		float lvl = dbToLinear(paramVal(slotParamId(s, SLOT_LEVEL)));
-		float pan = clampf(paramVal(slotParamId(s, SLOT_PAN)), -1.f, 1.f);
+		float lvl = dbToLinear(clampf(storedLevelDb[s], -90.f, 90.f));
+		float pan = clampf(storedPan[s], -1.f, 1.f);
 		float gl = 0.f, gr = 0.f;
 		panGains(pan, gl, gr);
 		groupL += sigL * lvl * gl;
@@ -2215,6 +2235,8 @@ struct SampleJockey : Module {
 		for (int s = 0; s < SLOTS; s++) {
 			storedPitch[s] = 0;
 			storedPlayMode[s] = 0;
+			storedLevelDb[s] = 0.f;
+			storedPan[s] = 0.f;
 			storedSpeed[s] = 0.5f;
 			storedLink[s] = false;
 			storedReverse[s] = false;
@@ -2277,14 +2299,20 @@ struct SampleJockey : Module {
 		json_t* pathsJ = json_array();
 		json_t* pitchJ = json_array();
 		json_t* modeJ = json_array();
+		json_t* lvlJ = json_array();
+		json_t* panJ = json_array();
 		for (int s = 0; s < SLOTS; s++) {
 			json_array_append_new(pathsJ, json_string(samplePaths[s].c_str()));
 			json_array_append_new(pitchJ, json_integer(storedPitch[s]));
 			json_array_append_new(modeJ, json_integer(storedPlayMode[s]));
+			json_array_append_new(lvlJ, json_real(storedLevelDb[s]));
+			json_array_append_new(panJ, json_real(storedPan[s]));
 		}
 		json_object_set_new(rootJ, "samplePaths", pathsJ);
 		json_object_set_new(rootJ, "slotPitch", pitchJ);
 		json_object_set_new(rootJ, "slotPlayMode", modeJ);
+		json_object_set_new(rootJ, "slotLevelDb", lvlJ);
+		json_object_set_new(rootJ, "slotPan", panJ);
 
 		json_t* typeJ = json_array();
 		json_t* mixJ = json_array();
@@ -2419,9 +2447,13 @@ struct SampleJockey : Module {
 		}
 		json_t* pitchJ = json_object_get(rootJ, "slotPitch");
 		json_t* modeJ = json_object_get(rootJ, "slotPlayMode");
+		json_t* lvlArrJ = json_object_get(rootJ, "slotLevelDb");
+		json_t* panArrJ = json_object_get(rootJ, "slotPan");
 		for (int s = 0; s < SLOTS; s++) {
 			storedPitch[s] = getIntVal(pitchJ, s, 0, -24, 24);
 			storedPlayMode[s] = getIntVal(modeJ, s, 0, 0, 2);
+			storedLevelDb[s] = lvlArrJ ? getFloatVal(lvlArrJ, s, 0.f, -90.f, 90.f) : 0.f;
+			storedPan[s] = panArrJ ? getFloatVal(panArrJ, s, 0.f, -1.f, 1.f) : 0.f;
 		}
 		json_t* typeJ = json_object_get(rootJ, "fxType");
 		json_t* mixJ = json_object_get(rootJ, "fxMix");
@@ -2490,6 +2522,8 @@ struct SampleJockey : Module {
 			for (int s = 0; s < SLOTS; s++) {
 				storedPitch[s] = 0;
 				storedPlayMode[s] = 0;
+				storedLevelDb[s] = 0.f;
+				storedPan[s] = 0.f;
 				samplePaths[s].clear();
 				for (int p = 0; p < PROCS; p++)
 					storedFx[s][p] = StoredFx();
@@ -2581,25 +2615,46 @@ struct SampleJockeyWidget : ModuleWidget {
 			statusField->setLockedText("Slot 01: No sample loaded | FX1 Off FX2 Off FX3 Off");
 		addChild(statusField);
 
-		// 2. Selected-slot selectors (panel band with slot Trigger row)
-		// 3. Selected-slot editor
+		// Selected slot editor (contiguous for RackAccess tab order)
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(722.f, 74.f), module, SampleJockey::SLOT_SELECT_PARAM));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(782.f, 74.f), module, SampleJockey::SLOT_PITCH_PARAM));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(842.f, 74.f), module, SampleJockey::SLOT_PLAY_MODE_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(902.f, 74.f), module, SampleJockey::SLOT_LEVEL_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(962.f, 74.f), module, SampleJockey::SLOT_PAN_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 110.f), module, SampleJockey::SLOT_SPEED_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(764.f, 110.f), module, SampleJockey::SLOT_LINK_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(816.f, 110.f), module, SampleJockey::SLOT_REVERSE_PARAM));
+		// Loop group
+		addParam(createParamCentered<RoundBlackKnob>(Vec(868.f, 110.f), module, SampleJockey::SLOT_LOOP_START_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(920.f, 110.f), module, SampleJockey::SLOT_LOOP_END_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(972.f, 110.f), module, SampleJockey::SLOT_LOOP_XFADE_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(868.f, 270.f), module, SampleJockey::SLOT_LOOP_SYNC_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 270.f), module, SampleJockey::SLOT_LOOP_LENGTH_PARAM));
+		// Slice group
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 150.f), module, SampleJockey::SLOT_SLICE_COUNT_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(764.f, 150.f), module, SampleJockey::SLOT_SLICE_MODE_PARAM));
+		// Record/pattern group
+		addParam(createParamCentered<CKSS>(Vec(816.f, 150.f), module, SampleJockey::SLOT_RECORD_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(868.f, 150.f), module, SampleJockey::SLOT_PATTERN_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 150.f), module, SampleJockey::SLOT_PATTERN_LENGTH_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(972.f, 150.f), module, SampleJockey::RECORD_LENGTH_BEATS_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 190.f), module, SampleJockey::RECORD_THRESHOLD_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 190.f), module, SampleJockey::TRANSIENT_THRESHOLD_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(816.f, 190.f), module, SampleJockey::OVERDUB_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(868.f, 190.f), module, SampleJockey::INPUT_MONITORING_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(920.f, 190.f), module, SampleJockey::AUTO_RECORD_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(972.f, 190.f), module, SampleJockey::BEAT_QUANTIZE_RECORD_PARAM));
+		// Step group
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 230.f), module, SampleJockey::STEP_SELECT_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(764.f, 230.f), module, SampleJockey::STEP_SLICE_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(816.f, 230.f), module, SampleJockey::STEP_PITCH_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(868.f, 230.f), module, SampleJockey::STEP_VOLUME_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(920.f, 230.f), module, SampleJockey::STEP_REVERSE_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 270.f), module, SampleJockey::STEP_REPEAT_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 270.f), module, SampleJockey::STEP_PROBABILITY_PARAM));
+		addParam(createParamCentered<CKSS>(Vec(816.f, 270.f), module, SampleJockey::STEP_MUTE_PARAM));
 
-		// 2. Slots 1-16 complete per column
-		for (int s = 0; s < SampleJockey::SLOTS; s++) {
-			float x = 40.f + s * 40.f;
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 74.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_TRIGGER_IN)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 100.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_AUDIO_IN)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 126.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV1_IN)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 152.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV2_IN)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 178.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV3_IN)));
-			addInput(createInputCentered<PJ301MPort>(Vec(x, 204.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_PITCH_CV_IN)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, 230.f), module, SampleJockey::slotParamId(s, SampleJockey::SLOT_LEVEL)));
-			addParam(createParamCentered<RoundBlackKnob>(Vec(x, 256.f), module, SampleJockey::slotParamId(s, SampleJockey::SLOT_PAN)));
-		}
-
+		// FX editors (selected slot)
 		for (int p = 0; p < SampleJockey::PROCS; p++) {
 			float y = 290.f + p * 38.f;
 			addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, y), module, SampleJockey::fxEditorParamId(p, SampleJockey::FX_TYPE)));
@@ -2609,30 +2664,32 @@ struct SampleJockeyWidget : ModuleWidget {
 			addParam(createParamCentered<RoundBlackKnob>(Vec(920.f, y), module, SampleJockey::fxEditorParamId(p, SampleJockey::FX_EDIT3)));
 		}
 
-		// 4. Group section (tab order: Group A, Group B, Crossfader, CV input/mode/amount, Tempo input/division)
+		// Group / tempo section
 		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 404.f), module, SampleJockey::GROUP_A_LEVEL_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 404.f), module, SampleJockey::GROUP_B_LEVEL_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(816.f, 404.f), module, SampleJockey::GROUP_CROSSFADER_PARAM));
-		addInput(createInputCentered<PJ301MPort>(Vec(712.f, 440.f), module, SampleJockey::GROUP_CROSSFADER_CV_INPUT));
 		addParam(createParamCentered<CKSSThree>(Vec(764.f, 440.f), module, SampleJockey::GROUP_CROSSFADER_CV_MODE_PARAM));
 		addParam(createParamCentered<RoundBlackKnob>(Vec(816.f, 440.f), module, SampleJockey::GROUP_CROSSFADER_CV_AMOUNT_PARAM));
-		addInput(createInputCentered<PJ301MPort>(Vec(868.f, 440.f), module, SampleJockey::TEMPO_CLOCK_INPUT));
+		addInput(createInputCentered<PJ301MPort>(Vec(712.f, 440.f), module, SampleJockey::GROUP_CROSSFADER_CV_INPUT));
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(868.f, 404.f), module, SampleJockey::TEMPO_CLOCK_DIVISION_PARAM));
+		addInput(createInputCentered<PJ301MPort>(Vec(868.f, 440.f), module, SampleJockey::TEMPO_CLOCK_INPUT));
 
-		// 5. Master section
+		// Master / global inputs
 		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 478.f), module, SampleJockey::MASTER_LEVEL_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(764.f, 478.f), module, SampleJockey::MASTER_MUTE_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(816.f, 478.f), module, SampleJockey::MASTER_PROTECTION_PARAM));
+		addInput(createInputCentered<PJ301MPort>(Vec(920.f, 440.f), module, SampleJockey::POLY_PITCH_INPUT));
+		addInput(createInputCentered<PJ301MPort>(Vec(920.f, 478.f), module, SampleJockey::POLY_GATE_INPUT));
 
-		// 6. Outputs (paired tab order)
+		// Outputs (paired)
 		addOutput(createOutputCentered<PJ301MPort>(Vec(700.f, 516.f), module, SampleJockey::GROUP_A_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(748.f, 516.f), module, SampleJockey::GROUP_A_RIGHT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(796.f, 516.f), module, SampleJockey::GROUP_B_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(844.f, 516.f), module, SampleJockey::GROUP_B_RIGHT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(892.f, 516.f), module, SampleJockey::MASTER_LEFT_OUTPUT));
 		addOutput(createOutputCentered<PJ301MPort>(Vec(940.f, 516.f), module, SampleJockey::MASTER_RIGHT_OUTPUT));
-		addInput(createInputCentered<PJ301MPort>(Vec(920.f, 440.f), module, SampleJockey::POLY_PITCH_INPUT));
-		addInput(createInputCentered<PJ301MPort>(Vec(920.f, 478.f), module, SampleJockey::POLY_GATE_INPUT));
+
+		// Group trigger buttons + CV inputs (paired)
 		addParam(createParamCentered<CKSS>(Vec(1035.f, 70.f), module, SampleJockey::GROUP1_BUTTON_PARAM));
 		addInput(createInputCentered<PJ301MPort>(Vec(1075.f, 70.f), module, SampleJockey::GROUP1_CV_INPUT));
 		addParam(createParamCentered<CKSS>(Vec(1115.f, 70.f), module, SampleJockey::GROUP2_BUTTON_PARAM));
@@ -2649,6 +2706,8 @@ struct SampleJockeyWidget : ModuleWidget {
 		addInput(createInputCentered<PJ301MPort>(Vec(1075.f, 190.f), module, SampleJockey::GROUP7_CV_INPUT));
 		addParam(createParamCentered<CKSS>(Vec(1115.f, 190.f), module, SampleJockey::GROUP8_BUTTON_PARAM));
 		addInput(createInputCentered<PJ301MPort>(Vec(1155.f, 190.f), module, SampleJockey::GROUP8_CV_INPUT));
+
+		// Slot play buttons (all slots)
 		addParam(createParamCentered<CKSS>(Vec(1035.f, 250.f), module, SampleJockey::SLOT1_BUTTON_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(1115.f, 250.f), module, SampleJockey::SLOT2_BUTTON_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(1035.f, 282.f), module, SampleJockey::SLOT3_BUTTON_PARAM));
@@ -2665,34 +2724,19 @@ struct SampleJockeyWidget : ModuleWidget {
 		addParam(createParamCentered<CKSS>(Vec(1115.f, 442.f), module, SampleJockey::SLOT14_BUTTON_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(1035.f, 474.f), module, SampleJockey::SLOT15_BUTTON_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(1115.f, 474.f), module, SampleJockey::SLOT16_BUTTON_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 110.f), module, SampleJockey::SLOT_SPEED_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(764.f, 110.f), module, SampleJockey::SLOT_LINK_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(816.f, 110.f), module, SampleJockey::SLOT_REVERSE_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(868.f, 110.f), module, SampleJockey::SLOT_LOOP_START_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(920.f, 110.f), module, SampleJockey::SLOT_LOOP_END_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(972.f, 110.f), module, SampleJockey::SLOT_LOOP_XFADE_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 150.f), module, SampleJockey::SLOT_SLICE_COUNT_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(764.f, 150.f), module, SampleJockey::SLOT_SLICE_MODE_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(816.f, 150.f), module, SampleJockey::SLOT_RECORD_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(868.f, 150.f), module, SampleJockey::SLOT_PATTERN_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 150.f), module, SampleJockey::SLOT_PATTERN_LENGTH_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(972.f, 150.f), module, SampleJockey::RECORD_LENGTH_BEATS_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 190.f), module, SampleJockey::RECORD_THRESHOLD_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 190.f), module, SampleJockey::TRANSIENT_THRESHOLD_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(816.f, 190.f), module, SampleJockey::OVERDUB_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(868.f, 190.f), module, SampleJockey::INPUT_MONITORING_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(920.f, 190.f), module, SampleJockey::AUTO_RECORD_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(972.f, 190.f), module, SampleJockey::BEAT_QUANTIZE_RECORD_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 230.f), module, SampleJockey::STEP_SELECT_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(764.f, 230.f), module, SampleJockey::STEP_SLICE_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(816.f, 230.f), module, SampleJockey::STEP_PITCH_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(868.f, 230.f), module, SampleJockey::STEP_VOLUME_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(920.f, 230.f), module, SampleJockey::STEP_REVERSE_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(712.f, 270.f), module, SampleJockey::STEP_REPEAT_PARAM));
-		addParam(createParamCentered<RoundBlackKnob>(Vec(764.f, 270.f), module, SampleJockey::STEP_PROBABILITY_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(816.f, 270.f), module, SampleJockey::STEP_MUTE_PARAM));
-		addParam(createParamCentered<CKSS>(Vec(868.f, 270.f), module, SampleJockey::SLOT_LOOP_SYNC_PARAM));
-		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(920.f, 270.f), module, SampleJockey::SLOT_LOOP_LENGTH_PARAM));
+
+		// Per-slot jacks (all visible for patching; grouped by slot). Legacy per-slot Level/Pan widgets removed.
+		for (int s = 0; s < SampleJockey::SLOTS; s++) {
+			float x = 40.f + s * 40.f;
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 74.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_TRIGGER_IN)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 100.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_AUDIO_IN)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 126.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV1_IN)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 152.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV2_IN)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 178.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_CV3_IN)));
+			addInput(createInputCentered<PJ301MPort>(Vec(x, 204.f), module, SampleJockey::slotInputId(s, SampleJockey::SLOT_PITCH_CV_IN)));
+		}
+
+		// Slice CV inputs (all visible)
 		addInput(createInputCentered<PJ301MPort>(Vec(1215.f, 250.f), module, SampleJockey::SLOT1_SLICE_CV_INPUT));
 		addInput(createInputCentered<PJ301MPort>(Vec(1275.f, 250.f), module, SampleJockey::SLOT2_SLICE_CV_INPUT));
 		addInput(createInputCentered<PJ301MPort>(Vec(1215.f, 282.f), module, SampleJockey::SLOT3_SLICE_CV_INPUT));
