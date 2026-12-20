@@ -234,6 +234,12 @@ struct SampleJockey : Module {
 		// Focused selected-slot editor (2026-12-19, ids appended for compatibility)
 		SLOT_LEVEL_PARAM,
 		SLOT_PAN_PARAM,
+		// Global Slot Crossfade pair (post-effects), appended for compatibility
+		XF_SLOT_A_PARAM,
+		XF_SLOT_B_PARAM,
+		XF_POS_PARAM,
+		XF_CV_MODE_PARAM,
+		XF_CV_AMOUNT_PARAM,
 		PARAMS_LEN
 	};
 
@@ -256,6 +262,7 @@ struct SampleJockey : Module {
 		SLOT5_SLICE_CV_INPUT, SLOT6_SLICE_CV_INPUT, SLOT7_SLICE_CV_INPUT, SLOT8_SLICE_CV_INPUT,
 		SLOT9_SLICE_CV_INPUT, SLOT10_SLICE_CV_INPUT, SLOT11_SLICE_CV_INPUT, SLOT12_SLICE_CV_INPUT,
 		SLOT13_SLICE_CV_INPUT, SLOT14_SLICE_CV_INPUT, SLOT15_SLICE_CV_INPUT, SLOT16_SLICE_CV_INPUT,
+		XF_CV_INPUT,
 		INPUTS_LEN
 	};
 	static constexpr int slotInputId(int s, int i) {
@@ -834,6 +841,15 @@ struct SampleJockey : Module {
 		configParam<GroupCrossfaderQuantity>(GROUP_CROSSFADER_PARAM, 0.f, 1.f, 0.f, "Group Crossfader");
 		configSwitch(GROUP_CROSSFADER_CV_MODE_PARAM, 0.f, 2.f, 0.f, "Group Crossfader CV Mode", {"Off", "Attenuator", "Attenuverter"});
 		configParam(GROUP_CROSSFADER_CV_AMOUNT_PARAM, 0.f, 1.f, 1.f, "Group Crossfader CV Amount", "%", 0.f, 100.f);
+
+		// Global slot crossfade (post-effects pair)
+		configParam(XF_SLOT_A_PARAM, 0.f, 16.f, 0.f, "Crossfade Slot A");
+		paramQuantities[XF_SLOT_A_PARAM]->snapEnabled = true;
+		configParam(XF_SLOT_B_PARAM, 0.f, 16.f, 0.f, "Crossfade Slot B");
+		paramQuantities[XF_SLOT_B_PARAM]->snapEnabled = true;
+		configParam(XF_POS_PARAM, 0.f, 1.f, 0.5f, "Slot Crossfade Position", "%", 0.f, 100.f);
+		configSwitch(XF_CV_MODE_PARAM, 0.f, 2.f, 0.f, "Slot Crossfade CV Mode", {"Off", "Attenuator", "Attenuverter"});
+		configParam(XF_CV_AMOUNT_PARAM, 0.f, 1.f, 1.f, "Slot Crossfade CV Amount", "%", 0.f, 100.f);
 		configSwitch(TEMPO_CLOCK_DIVISION_PARAM, 0.f, 7.f, 3.f, "Tempo Clock Division", {"Quarter", "8ths", "8th triplet", "16ths", "16th triplet", "32nds", "32nd triplet", "64ths"});
 		paramQuantities[TEMPO_CLOCK_DIVISION_PARAM]->snapEnabled = true;
 		configParam<GainDbParamQuantity>(MASTER_LEVEL_PARAM, -90.f, 90.f, 0.f, "Master Level");
@@ -902,6 +918,7 @@ struct SampleJockey : Module {
 		configSwitch(BEAT_QUANTIZE_RECORD_PARAM, 0.f, 1.f, 0.f, "Beat Quantize Record", {"Off", "On"});
 
 		configInput(GROUP_CROSSFADER_CV_INPUT, "Group Crossfader CV Input");
+		configInput(XF_CV_INPUT, "Slot Crossfade CV Input");
 		configInput(TEMPO_CLOCK_INPUT, "Tempo Clock Input");
 		configInput(POLY_PITCH_INPUT, "Poly Pitch Input");
 		configInput(POLY_GATE_INPUT, "Poly Gate Input");
@@ -1210,6 +1227,29 @@ struct SampleJockey : Module {
 
 	float groupXfadeTarget() {
 		return clampf(paramVal(GROUP_CROSSFADER_PARAM) + groupCvContribution(), 0.f, 1.f);
+	}
+
+	int xfSlotA() { return clampi((int) std::round(paramVal(XF_SLOT_A_PARAM)), 0, SLOTS); }
+	int xfSlotB() { return clampi((int) std::round(paramVal(XF_SLOT_B_PARAM)), 0, SLOTS); }
+	bool xfActive() {
+		int a = xfSlotA();
+		int b = xfSlotB();
+		return a > 0 && b > 0 && a != b;
+	}
+
+	float xfCvContribution() {
+		if (!inputs[XF_CV_INPUT].isConnected())
+			return 0.f;
+		int mode = clampi((int) std::round(paramVal(XF_CV_MODE_PARAM)), 0, 2);
+		if (mode == 0)
+			return 0.f;
+		float raw = clampf(sanitizef(inputs[XF_CV_INPUT].getVoltage(0)) / 10.f, -1.f, 1.f);
+		float scaled = raw * clampf(paramVal(XF_CV_AMOUNT_PARAM), 0.f, 1.f);
+		return mode == 1 ? std::max(scaled, 0.f) : scaled;
+	}
+
+	float xfPosTarget() {
+		return clampf(paramVal(XF_POS_PARAM) + xfCvContribution(), 0.f, 1.f);
 	}
 
 	float masterGainTarget() {
@@ -2091,11 +2131,20 @@ struct SampleJockey : Module {
 		}
 
 		float busAL = 0.f, busAR = 0.f, busBL = 0.f, busBR = 0.f;
+		float xfAL = 0.f, xfAR = 0.f, xfBL = 0.f, xfBR = 0.f;
+		int xfA = xfSlotA() - 1;
+		int xfB = xfSlotB() - 1;
+		bool xfOn = xfActive();
 		for (int s = 0; s < SLOTS; s++) {
-			if (s < 8)
+			if (xfOn && s == xfA) {
+				processSlot(s, args, xfAL, xfAR);
+			} else if (xfOn && s == xfB) {
+				processSlot(s, args, xfBL, xfBR);
+			} else if (s < 8) {
 				processSlot(s, args, busAL, busAR);
-			else
+			} else {
 				processSlot(s, args, busBL, busBR);
+			}
 		}
 
 		for (int s = 0; s < SLOTS; s++) midiSlotEdge[s] = false;
@@ -2119,6 +2168,15 @@ struct SampleJockey : Module {
 		float mixB = groupXfadeSmooth > 0.5f ? cg : 0.f;
 		float masterL = busAL * mixA + busBL * mixB;
 		float masterR = busAR * mixA + busBR * mixB;
+
+		// Global slot crossfade (post-effects, post slot level/pan)
+		if (xfOn) {
+			float x = clampf(xfPosTarget(), 0.f, 1.f);
+			float gA = 1.f - x;
+			float gB = x;
+			masterL += xfAL * gA + xfBL * gB;
+			masterR += xfAR * gA + xfBR * gB;
+		}
 
 		masterGainSmooth += (masterGainTarget() - masterGainSmooth) * smooth;
 		masterL *= masterGainSmooth;
@@ -2674,6 +2732,14 @@ struct SampleJockeyWidget : ModuleWidget {
 		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(868.f, 404.f), module, SampleJockey::TEMPO_CLOCK_DIVISION_PARAM));
 		addInput(createInputCentered<PJ301MPort>(Vec(868.f, 440.f), module, SampleJockey::TEMPO_CLOCK_INPUT));
 
+		// Global slot crossfade (post-effects pair)
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(972.f, 404.f), module, SampleJockey::XF_SLOT_A_PARAM));
+		addParam(createParamCentered<RoundBlackSnapKnob>(Vec(1024.f, 404.f), module, SampleJockey::XF_SLOT_B_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(1076.f, 404.f), module, SampleJockey::XF_POS_PARAM));
+		addInput(createInputCentered<PJ301MPort>(Vec(972.f, 440.f), module, SampleJockey::XF_CV_INPUT));
+		addParam(createParamCentered<CKSSThree>(Vec(1024.f, 440.f), module, SampleJockey::XF_CV_MODE_PARAM));
+		addParam(createParamCentered<RoundBlackKnob>(Vec(1076.f, 440.f), module, SampleJockey::XF_CV_AMOUNT_PARAM));
+
 		// Master / global inputs
 		addParam(createParamCentered<RoundBlackKnob>(Vec(712.f, 478.f), module, SampleJockey::MASTER_LEVEL_PARAM));
 		addParam(createParamCentered<CKSS>(Vec(764.f, 478.f), module, SampleJockey::MASTER_MUTE_PARAM));
@@ -2783,6 +2849,22 @@ struct SampleJockeyWidget : ModuleWidget {
 			return;
 
 		menu->addChild(new MenuSeparator);
+
+		menu->addChild(createSubmenuItem("Assign Selected Slot to Crossfader", "", [=](Menu* sub) {
+			int sel = math::clamp((int) std::round(m->params[SampleJockey::SLOT_SELECT_PARAM].getValue()), 0, SampleJockey::SLOTS - 1) + 1;
+			sub->addChild(createMenuItem(string::f("Set Slot %02d as Crossfader A", sel), "", [=]() {
+				withHistory(m, [=]() { m->params[SampleJockey::XF_SLOT_A_PARAM].setValue((float)sel); });
+			}));
+			sub->addChild(createMenuItem(string::f("Set Slot %02d as Crossfader B", sel), "", [=]() {
+				withHistory(m, [=]() { m->params[SampleJockey::XF_SLOT_B_PARAM].setValue((float)sel); });
+			}));
+			sub->addChild(createMenuItem("Clear Crossfader A", "", [=]() {
+				withHistory(m, [=]() { m->params[SampleJockey::XF_SLOT_A_PARAM].setValue(0.f); });
+			}));
+			sub->addChild(createMenuItem("Clear Crossfader B", "", [=]() {
+				withHistory(m, [=]() { m->params[SampleJockey::XF_SLOT_B_PARAM].setValue(0.f); });
+			}));
+		}));
 
 		auto loadGroup = [&](Menu* parent, const char* label, int firstSlot) {
 			parent->addChild(createSubmenuItem(label, "", [=](Menu* sub) {

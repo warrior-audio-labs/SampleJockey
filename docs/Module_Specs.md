@@ -325,3 +325,11 @@ Break-Mangler-style slicing (Equal/Transient/Manual, Slice CV per
 slot, pitch-selected vs trigger-stepping live selection), and a
 single-pattern-per-slot sequencer (64 steps, focused step editor).
 Design ready; **not queued yet**.
+
+## Amendment — Global Slot Crossfade A/B (2026-12-20)
+
+See `SampleJockey_Slot_Crossfade_Amendment.md`: one global post-effects
+slot crossfade pair (Crossfade Slot A/B, Position, CV Input/Mode/Amount)
+with selected-slot context-menu assignment, routed through normal
+Group/Master output path with no double-mixing. Design ready; **not queued
+yet** (build only on explicit owner go-ahead).

@@ -118,4 +118,11 @@
   <text x="1275" y="428" font-family="Arial, sans-serif" font-size="7" fill="#dfe9f0" text-anchor="middle">CV 14</text>
   <text x="1215" y="460" font-family="Arial, sans-serif" font-size="7" fill="#dfe9f0" text-anchor="middle">CV 15</text>
   <text x="1275" y="460" font-family="Arial, sans-serif" font-size="7" fill="#dfe9f0" text-anchor="middle">CV 16</text>
+
+<text x="972" y="386" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF A</text>
+<text x="1024" y="386" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF B</text>
+<text x="1076" y="386" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF Pos</text>
+<text x="972" y="426" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF CV</text>
+<text x="1024" y="426" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF CV Mode</text>
+<text x="1076" y="426" font-family="Arial,sans-serif" font-size="7" fill="#d7dde2" text-anchor="middle">XF CV Amt</text>
 </svg>
