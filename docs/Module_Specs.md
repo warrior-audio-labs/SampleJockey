@@ -18,13 +18,39 @@
 
 ## Sample Loading
 
-- Samples load from context-menu items, following Drum Sampler: **Load Sample** submenu grouped by crossfader group (Group A slots 1–8, Group B slots 9–16), each item opening a standard WAV file dialog. Item labels show `Slot NN: Load sample...` when empty, `Slot NN: <name> (replace...)` when loaded, or `Slot NN: <name> (missing...)` when a path is retained but the file is missing. **Clear Sample** submenu grouped the same way unloads a slot and erases its retained path.
+- Samples load from context-menu items, following Drum Sampler: **Load Sample** submenu grouped by crossfader group (Group A slots 1–8, Group B slots 9–16), each item opening a standard WAV file dialog. Item labels show `Slot NN: Load sample...` when empty, `Slot NN: <name> (replace...)` when loaded, or `Slot NN: <name> (missing...)` when a path is retained but the file is missing. **Clear Sample** submenu grouped the same way unloads a slot and erases its retained path(s) (it does not delete audio files from disk).
 - Decoding uses the vendored single-header **dr_wav** decoder, wrapped by `src/SampleDecoder.hpp` in this plugin. macOS AudioToolbox must not be used, for cross-machine compatibility. The wrapper returns the decoded buffer plus, on failure, one of the three status categories: unsupported WAV format, file too long, or could not read file.
 - Accepted files, exactly: WAV container, PCM 16-bit or 24-bit or IEEE float 32-bit or 64-bit, any sample rate above 0, 1 or 2 channels, 1 to 2,000,000 frames. Decoding converts to float32. Mono files duplicate to stereo storage at decode time (native channel count 1 is retained for display); stereo files play as stereo. Playback resamples from the file's native rate to the Rack engine rate with cubic interpolation (below), so pitch is correct at any file rate. There is no time-stretching.
 - Rejected as unsupported: non-WAV files, compressed formats, 8-bit and 32-bit-integer WAV, more than 2 channels, zero channels, zero frames, zero sample rate, and RF64/W64 files (dr_wav does not read them). A file whose data ends before its header frame count is rejected as could not read file, not silently truncated.
 - Per-slot limit: 2,000,000 frames. Longer files are rejected as file too long and the previous contents of the slot (if any) are unchanged. This per-slot limit is the only memory cap in v1 (no global cap; sixteen maximum-size stereo slots would total about 256 MB, paid only for files actually loaded). Load attempts report one of three failure categories for the status display: unsupported WAV format, file too long, or could not read file.
 - Decoding happens on the UI thread. The decoded buffer is swapped into the slot under lock; voices never decode or allocate on the audio thread.
-- Sample paths are stored in patch JSON as absolute paths exactly as returned by the file dialog, and reloaded on patch load. There is no relative-path or patch-folder search in v1: a patch moved to a machine where the same absolute path does not exist will not find its samples. That portability limitation is accepted for v1 and documented here rather than implied. If a file is missing on load, the slot has no buffer but **retains its stored path** in JSON (so restoring the file to the same location and reloading the patch recovers the slot with no menu action). Missing-file is therefore distinct from empty: only deliberate Clear Sample and module Reset empty the stored path. A rejected manual load never changes the stored path. There is no Finder/clipboard-paste loading in this design. The same retained absolute paths travel in exported module config JSON.
+
+### Portable patch-folder samples (cross-machine)
+
+This feature keeps patches portable without embedding audio data in the `.vcv` patch JSON.
+
+- **Recommended layout (per patch):** keep each patch in its own folder. The patch file and a `Samples` folder sit together in that folder.
+  - Example: `Jungle Breaks/Jungle Breaks.vcv`
+  - Example: `Jungle Breaks/Samples/` (contains the sample files used by that patch)
+- **On patch save (when the patch has a known saved path):** for each slot that has a loaded sample, Sample Jockey ensures a copy of that sample file exists in `<patch folder>/Samples/`. The copy is used as the portable patch-folder sample.
+  - The `Samples/` folder is created if needed.
+  - The original sample file is copied **as-is** (byte-for-byte copy, no re-encoding/conversion).
+  - If the source sample is already inside that patch’s `Samples/` folder, it is not copied again.
+  - If a different source file has the same basename as an existing file in `Samples/`, Sample Jockey saves the copy with a deterministic disambiguated name (original basename plus a short stable hash of the source path, e.g. `kick__a1b2c3.wav`) so it does not overwrite a different file.
+  - If the same source is already copied to the expected destination, skip the copy.
+  - If the patch has not been saved yet (no patch path), Sample Jockey cannot know the patch folder; it skips copying and keeps the normal absolute path.
+  - Copy failures (missing source file, permissions, disk error) must not crash or corrupt the patch save; the module falls back to the stored absolute path.
+  - File copy/resolve uses Rack/system path APIs (`system::join`, `system::getDirectory`) and forward-slash relative paths in JSON for cross-platform portability.
+- **Patch JSON storage (backward compatible):**
+  - `samplePaths` (existing): absolute path per slot (kept as fallback).
+  - `sampleRelativePaths` (new): relative path per slot, relative to the patch folder (for example `Samples/kick.wav`), empty string when none.
+  - No audio data is embedded in JSON.
+- **On patch load / sample resolve order:**
+  1. If `sampleRelativePaths[slot]` is present, resolve it against the current patch folder and try to load it.
+  2. If that fails or is absent, try `samplePaths[slot]` (absolute fallback).
+  3. If both fail, the slot has no buffer but **retains its stored path(s)** in JSON (missing-file state). Restoring the file or moving the patch+Samples folder together recovers it on reload.
+- **Missing/clear behavior (unchanged):** missing-file is distinct from empty. Only deliberate **Clear Sample** and module **Reset** clear stored path(s). A rejected manual load never changes stored paths. Clear/Reset do not delete sample files from disk.
+- **Portability note:** moving the whole patch folder (patch `.vcv` + `Samples/`) to another Mac preserves the samples. Existing patches that only contain absolute paths continue to load as before when the absolute path exists.
 
 ## Parameter IDs
 
@@ -263,12 +289,17 @@ Chord-style factory presets are not part of this module. Rack's built-in Preset 
 Parameter values are saved by Rack automatically. Custom state saved by the module:
 
 - Per-slot sample paths (16 absolute path strings; empty only after deliberate Clear or Reset, retained when the file is missing)
+- Per-slot sample relative paths (16 strings, relative to the patch folder, e.g. `Samples/kick.wav`; empty when none). New field; old patches may not have it.
 - Per-slot play modes and pitch values (editor aliases write back to these arrays)
 - Per-slot, per-processor effect data: selector index 0–18 (0 = Off, 1–18 map to port types 0–17), mix, Edit 1, Edit 2, and Edit 3 normalized positions (16 × 3 × 5 values)
 - Global crossfade curve and pan law
 - Group crossfader mode/amount are parameters, saved by Rack
 
-On patch load: Rack restores saved param values first, then validate and clamp all custom values, reload each sample file that exists (missing files retain their stored path with no buffer loaded), overwrite the editor params from the custom stored arrays for the restored selected slot (the stored arrays are the authority), reset all sync trackers so the first sync reloads cleanly, and refresh the status field. On reset: restore every locked default, unload all samples and clear retained sample paths, clear all effect assignments to Off, set Slot selector to 1, and reset all sync trackers.
+On patch save: when the patch has a known saved path, Sample Jockey copies loaded slot samples into `<patch folder>/Samples/` as needed (portable copy) and writes `sampleRelativePaths` plus the absolute `samplePaths` fallback. No audio is embedded in JSON. If the patch is unsaved or a copy fails, save still completes and the absolute path fallback remains.
+
+On patch load: Rack restores saved param values first, then validate and clamp all custom values. For each slot, try `sampleRelativePaths` resolved against the current patch folder first, then fall back to `samplePaths` (absolute). Missing files retain their stored path(s) with no buffer loaded. Then overwrite the editor params from the custom stored arrays for the restored selected slot (the stored arrays are the authority), reset all sync trackers so the first sync reloads cleanly, and refresh the status field.
+
+On reset: restore every locked default, unload all samples and clear retained sample paths/relative paths, clear all effect assignments to Off, set Slot selector to 1, and reset all sync trackers. Reset does not delete sample files from disk.
 
 ## Defaults
 

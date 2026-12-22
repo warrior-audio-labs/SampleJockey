@@ -138,3 +138,14 @@ The effects session vendors the pinned shared port v3 files listed above under `
 - [ ] Buttons/MIDI/Trigger-Groups amendment (when authorised): 24 appended button params, 8 group CV jacks, right-end bank panel widening, group membership masks JSON, MIDI device/channel menus + fixed 36–43/44–59 mapping, ConFlyp-overridable button params — see `SampleJockey_Buttons_MIDI_Amendment.md` (design ready, NOT queued yet)
 - [ ] Record/Slicing/Sequencing amendment (when authorised): live record-to-slot (threshold/overdub/monitoring), Speed+Link, Reverse, loop trim, clipboard paste, slicing (Equal/Transient/Manual points, Slice CV per slot, pitch-vs-stepping selection), single-pattern-per-slot sequencer + step editor + patterns JSON — see `SampleJockey_Record_Slicing_Sequencing_Amendment.md` (design ready, NOT queued yet)
 - [ ] Global Slot Crossfade A/B amendment (when authorised): one global post-effects crossfade pair (Slot A/B, Position, shared CV input/mode/amount), selected-slot context-menu assignment (A/B/clear), normal Group/Master routing with no double-mixing, append-only IDs/JSON defaults, contiguous tab order, no regressions — see `SampleJockey_Slot_Crossfade_Amendment.md` (design ready, NOT queued yet)
+
+## Addendum — Portable patch-folder samples (approved design, build next)
+
+Implements the "Portable patch-folder samples (cross-machine)" spec in `docs/Module_Specs.md`.
+
+1. **State:** add `sampleRelativePaths[SLOTS]` (string) alongside existing `samplePaths[SLOTS]`. Keep absolute path fallback.
+2. **Save (`dataToJson`):** when `APP->engine->getPatchPath()` is non-empty, compute patch dir. For each loaded slot with a source path/file, copy to `<patchDir>/Samples/<basename>` if needed (skip if already inside target; disambiguate same-basename/different-file with a short stable hash suffix). Write `sampleRelativePaths` as `Samples/<filename>` and keep `samplePaths` absolute. If unsaved/copy fails, keep absolute only; never fail save.
+3. **Load (`dataFromJson`):** read both arrays (missing `sampleRelativePaths` = old patch). For each slot try relative (resolved against patch dir when known) then absolute. Preserve missing-file semantics (retain paths, no buffer).
+4. **Menu/Clear/Reset:** clear both paths on Clear/Reset; never delete files. Status labels may use basename from either path.
+5. **Safety:** no audio-thread allocation; file IO only on UI/save/load paths; sanitize paths/JSON; cross-platform path joins via `system::join/getDirectory`; no crashes on missing/invalid paths.
+6. **Sweeps:** full bug/accessibility/stability/reliability/cleanup sweeps before marking complete. Verify old patches (absolute-only) still load.

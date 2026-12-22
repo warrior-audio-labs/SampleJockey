@@ -25,10 +25,14 @@ and effects.
 
 WAV samples load from the context menu, grouped by crossfader group. Decoding
 is flexible: 16-bit, 24-bit, or float WAV at any sample rate, resampled at
-playback; mono files duplicate to stereo. Sample paths are stored in patch
-JSON as absolute paths and reloaded on patch load. When an audio cable is
-patched into a slot, that slot processes the live source instead of its
-sample; unplug it and the sample plays again.
+playback; mono files duplicate to stereo. Sample references are stored in
+patch JSON (portable relative path plus absolute-path fallback); when the patch
+is saved, Sample Jockey copies loaded samples into a `Samples` folder next to
+the patch file (recommended layout: keep each patch in its own folder). On load
+it tries the patch-folder `Samples/` copy first, then the absolute path. No
+audio is embedded in the patch JSON. When an audio cable is patched into a
+slot, that slot processes the live source instead of its sample; unplug it and
+the sample plays again.
 
 **Selected Slot editor:**
 

@@ -3,6 +3,7 @@
 #include "SampleDecoder.hpp"
 #include "FxRackPort.hpp"
 #include <osdialog.h>
+#include <patch.hpp>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,6 +12,8 @@
 #include <random>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <cstdint>
 
 static float sanitizef(float x) {
 	return std::isfinite(x) ? x : 0.f;
@@ -24,6 +27,61 @@ static int clampi(int v, int lo, int hi) {
 static float dbToLinear(float db) {
 	return db <= -90.f ? 0.f : std::pow(10.f, db / 20.f);
 }
+
+static std::string sjBasename(const std::string& path) {
+	std::size_t slash = path.find_last_of("/\\");
+	return (slash == std::string::npos) ? path : path.substr(slash + 1);
+}
+static std::string sjJoin(const std::string& a, const std::string& b) {
+	if (a.empty()) return b;
+	if (b.empty()) return a;
+	return system::join(a, b);
+}
+static bool sjFileExists(const std::string& path) {
+	if (path.empty()) return false;
+	return system::isFile(path);
+}
+static bool sjSamePath(const std::string& a, const std::string& b) {
+	if (a.empty() || b.empty()) return false;
+	return a == b;
+}
+static uint64_t sjFnv1a64(const std::string& s) {
+	uint64_t h = 1469598103934665603ULL;
+	for (unsigned char c : s) { h ^= (uint64_t)c; h *= 1099511628211ULL; }
+	return h;
+}
+static std::string sjShortHash(const std::string& s) {
+	uint64_t h = sjFnv1a64(s);
+	char buf[16];
+	std::snprintf(buf, sizeof(buf), "%06x", (unsigned) (h & 0xFFFFFFULL));
+	return std::string(buf);
+}
+static bool sjCopyFile(const std::string& src, const std::string& dst) {
+	if (src.empty() || dst.empty()) return false;
+	if (sjSamePath(src, dst)) return true;
+	std::ifstream in(src, std::ios::binary);
+	if (!in) return false;
+	std::ofstream out(dst, std::ios::binary | std::ios::trunc);
+	if (!out) return false;
+	char buf[32768];
+	while (in) {
+		in.read(buf, sizeof(buf));
+		std::streamsize n = in.gcount();
+		if (n > 0) {
+			out.write(buf, n);
+			if (!out) return false;
+		}
+	}
+	out.flush();
+	return (bool) out;
+}
+static std::string sjPatchDir() {
+	if (!APP || !APP->patch) return std::string();
+	std::string patchPath = APP->patch->path;
+	if (patchPath.empty()) return std::string();
+	return system::getDirectory(patchPath);
+}
+
 
 // ---------------- Quantities (FD16 copies) ----------------
 
@@ -618,6 +676,7 @@ struct SampleJockey : Module {
 	// Runtime and stored state
 	std::shared_ptr<DecodedSample> sampleBuffers[SLOTS];
 	std::string samplePaths[SLOTS];
+	std::string sampleRelativePaths[SLOTS];
 
 	struct SlotRuntime {
 		double position = 0.0;
@@ -1701,6 +1760,7 @@ struct SampleJockey : Module {
 			nd->name = "Live recording";
 			sampleBuffers[s] = nd;
 			samplePaths[s].clear();
+			sampleRelativePaths[s].clear();
 			sliceDirty[s] = true;
 			if (quantizeCommit) {
 				storedLoopStart[s] = 0.f;
@@ -2216,6 +2276,12 @@ struct SampleJockey : Module {
 		return string::f("FX1 %s FX2 %s FX3 %s", fxTypeName(storedFx[s][0].type), fxTypeName(storedFx[s][1].type), fxTypeName(storedFx[s][2].type));
 	}
 
+	std::string missingSampleName(int s) const {
+		if (!sampleRelativePaths[s].empty()) return sjBasename(sampleRelativePaths[s]);
+		if (!samplePaths[s].empty()) return sjBasename(samplePaths[s]);
+		return "sample";
+	}
+
 	std::string getStatusText() {
 		std::lock_guard<std::recursive_mutex> lock(dataMutex);
 		if (transientActive && !transientText.empty())
@@ -2225,8 +2291,8 @@ struct SampleJockey : Module {
 		if (buf && buf->loaded()) {
 			return string::f("Slot %02d: %s, %s, %s, %s | %s", s + 1, truncateName(buf->name).c_str(), formatDuration(*buf).c_str(), buf->channels == 2 ? "stereo" : "mono", formatRateKHz(buf->sampleRate).c_str(), fxSummaryLocked(s).c_str());
 		}
-		if (!samplePaths[s].empty()) {
-			return string::f("Slot %02d: Missing sample: %s | %s", s + 1, truncateName(basenameOf(samplePaths[s])).c_str(), fxSummaryLocked(s).c_str());
+		if (!samplePaths[s].empty() || !sampleRelativePaths[s].empty()) {
+			return string::f("Slot %02d: Missing sample: %s | %s", s + 1, truncateName(missingSampleName(s)).c_str(), fxSummaryLocked(s).c_str());
 		}
 		return string::f("Slot %02d: No sample loaded | %s", s + 1, fxSummaryLocked(s).c_str());
 	}
@@ -2238,15 +2304,15 @@ struct SampleJockey : Module {
 		auto buf = sampleBuffers[s];
 		if (buf && buf->loaded())
 			return string::f("%s%s (replace...)", prefix, buf->name.c_str());
-		if (!samplePaths[s].empty())
-			return string::f("%s%s (missing...)", prefix, basenameOf(samplePaths[s]).c_str());
+		if (!samplePaths[s].empty() || !sampleRelativePaths[s].empty())
+			return string::f("%s%s (missing...)", prefix, basenameOf(missingSampleName(s)).c_str());
 		return string::f("%sLoad sample...", prefix);
 	}
 
 	bool slotEmptyForClear(int s) {
 		std::lock_guard<std::recursive_mutex> lock(dataMutex);
 		bool loaded = sampleBuffers[s] && sampleBuffers[s]->loaded();
-		return !loaded && samplePaths[s].empty();
+		return !loaded && samplePaths[s].empty() && sampleRelativePaths[s].empty();
 	}
 
 	void loadSampleFromDialog(int slot, const std::string& path) {
@@ -2263,6 +2329,7 @@ struct SampleJockey : Module {
 		}
 		sampleBuffers[slot] = decoded;
 		samplePaths[slot] = decoded->path;
+		sampleRelativePaths[slot].clear(); // refreshed on save when patch path is known
 		sliceDirty[slot] = true;
 		runtime[slot].stop();
 		transientText = string::f("Loaded Slot %02d: %s, %s, %s, %s", slot + 1, truncateName(decoded->name).c_str(), formatDuration(*decoded).c_str(), decoded->channels == 2 ? "stereo" : "mono", formatRateKHz(decoded->sampleRate).c_str());
@@ -2275,6 +2342,7 @@ struct SampleJockey : Module {
 		std::lock_guard<std::recursive_mutex> lock(dataMutex);
 		sampleBuffers[slot].reset();
 		samplePaths[slot].clear();
+		sampleRelativePaths[slot].clear();
 		sliceDirty[slot] = true;
 		runtime[slot].stop();
 		transientText = string::f("Cleared Slot %02d", slot + 1);
@@ -2313,6 +2381,7 @@ struct SampleJockey : Module {
 			sliceDirty[s] = true;
 			sampleBuffers[s].reset();
 			samplePaths[s].clear();
+			sampleRelativePaths[s].clear();
 			runtime[s].resetAll();
 			for (int p = 0; p < PROCS; p++)
 				storedFx[s][p] = StoredFx();
@@ -2337,9 +2406,86 @@ struct SampleJockey : Module {
 		resetAllDefaults();
 	}
 
+	void ensurePortableSamplePathsForSave() {
+		const std::string patchDir = sjPatchDir();
+		if (patchDir.empty()) return;
+		const std::string samplesDir = sjJoin(patchDir, "Samples");
+		// Create Samples dir if needed.
+		system::createDirectories(samplesDir);
+
+		for (int s = 0; s < SLOTS; s++) {
+			std::string absPath = samplePaths[s];
+			std::string relPath = sampleRelativePaths[s];
+			auto buf = sampleBuffers[s];
+
+			// Determine best source absolute path.
+			std::string source = absPath;
+			if (buf && buf->loaded() && !buf->path.empty())
+				source = buf->path;
+			if (source.empty() && !relPath.empty()) {
+				std::string resolved = sjJoin(patchDir, relPath);
+				if (sjFileExists(resolved)) source = resolved;
+			}
+
+			if (source.empty())
+				continue; // nothing to copy; keep whatever rel/abs we have
+
+			// If source is already inside this patch's Samples folder, just store relative.
+			{
+				std::string samplesPrefix = samplesDir + "/";
+				if (source.rfind(samplesPrefix, 0) == 0) {
+					sampleRelativePaths[s] = std::string("Samples/") + source.substr(samplesPrefix.size());
+					if (samplePaths[s].empty()) samplePaths[s] = source;
+					continue;
+				}
+			}
+
+			if (!sjFileExists(source)) {
+				// Can't copy missing source; keep existing paths.
+				if (samplePaths[s].empty() && !source.empty()) samplePaths[s] = source;
+				continue;
+			}
+
+			std::string base = sjBasename(source);
+			if (base.empty()) base = string::f("slot_%02d.wav", s + 1);
+			std::string dest = sjJoin(samplesDir, base);
+			std::string destBase = base;
+
+			// If destination exists but is a different source, disambiguate.
+			if (sjFileExists(dest) && !sjSamePath(dest, source)) {
+				// Same filename but different file: add stable hash of source path.
+				std::string hash = sjShortHash(source);
+				std::size_t dot = base.find_last_of('.');
+				std::string stem = (dot == std::string::npos) ? base : base.substr(0, dot);
+				std::string ext = (dot == std::string::npos) ? std::string() : base.substr(dot);
+				destBase = stem + "__" + hash + ext;
+				dest = sjJoin(samplesDir, destBase);
+				// If disambiguated name exists but is same source, ok; if different, add slot to be safe.
+				if (sjFileExists(dest) && !sjSamePath(dest, source)) {
+					destBase = stem + "__" + hash + string::f("_s%02d", s + 1) + ext;
+					dest = sjJoin(samplesDir, destBase);
+				}
+			}
+
+			bool ok = true;
+			if (!sjFileExists(dest)) {
+				ok = sjCopyFile(source, dest);
+			}
+			if (ok) {
+				sampleRelativePaths[s] = std::string("Samples/") + destBase;
+				if (samplePaths[s].empty()) samplePaths[s] = source;
+				// Keep absolute as original source (fallback), not the copy.
+			} else {
+				// Copy failed; keep absolute fallback.
+				if (samplePaths[s].empty()) samplePaths[s] = source;
+			}
+		}
+	}
+
 	json_t* dataToJson() override {
 		std::lock_guard<std::recursive_mutex> lock(dataMutex);
 		syncEditorParams();
+		ensurePortableSamplePathsForSave();
 		json_t* rootJ = json_object();
 		json_object_set_new(rootJ, "curve", json_integer(curve));
 		json_object_set_new(rootJ, "panLaw", json_integer(panLaw));
@@ -2355,18 +2501,21 @@ struct SampleJockey : Module {
 		json_object_set_new(rootJ, "midiInChannel", json_integer(midiInChannel));
 
 		json_t* pathsJ = json_array();
+		json_t* relPathsJ = json_array();
 		json_t* pitchJ = json_array();
 		json_t* modeJ = json_array();
 		json_t* lvlJ = json_array();
 		json_t* panJ = json_array();
 		for (int s = 0; s < SLOTS; s++) {
 			json_array_append_new(pathsJ, json_string(samplePaths[s].c_str()));
+			json_array_append_new(relPathsJ, json_string(sampleRelativePaths[s].c_str()));
 			json_array_append_new(pitchJ, json_integer(storedPitch[s]));
 			json_array_append_new(modeJ, json_integer(storedPlayMode[s]));
 			json_array_append_new(lvlJ, json_real(storedLevelDb[s]));
 			json_array_append_new(panJ, json_real(storedPan[s]));
 		}
 		json_object_set_new(rootJ, "samplePaths", pathsJ);
+		json_object_set_new(rootJ, "sampleRelativePaths", relPathsJ);
 		json_object_set_new(rootJ, "slotPitch", pitchJ);
 		json_object_set_new(rootJ, "slotPlayMode", modeJ);
 		json_object_set_new(rootJ, "slotLevelDb", lvlJ);
@@ -2495,12 +2644,19 @@ struct SampleJockey : Module {
 			midiInChannel = clampi((int) std::round(json_number_value(micJ)), 0, 16);
 
 		json_t* pathsJ = json_object_get(rootJ, "samplePaths");
+		json_t* relPathsJ = json_object_get(rootJ, "sampleRelativePaths");
 		for (int s = 0; s < SLOTS; s++) {
 			samplePaths[s].clear();
+			sampleRelativePaths[s].clear();
 			if (pathsJ && json_is_array(pathsJ)) {
 				json_t* v = json_array_get(pathsJ, s);
 				if (v && json_is_string(v) && json_string_value(v))
 					samplePaths[s] = json_string_value(v);
+			}
+			if (relPathsJ && json_is_array(relPathsJ)) {
+				json_t* v = json_array_get(relPathsJ, s);
+				if (v && json_is_string(v) && json_string_value(v))
+					sampleRelativePaths[s] = json_string_value(v);
 			}
 		}
 		json_t* pitchJ = json_object_get(rootJ, "slotPitch");
@@ -2570,7 +2726,8 @@ struct SampleJockey : Module {
 	}
 
 	void dataFromJson(json_t* rootJ) override {
-		std::string paths[SLOTS];
+		std::string absPaths[SLOTS];
+		std::string relPaths[SLOTS];
 		{
 			std::lock_guard<std::recursive_mutex> lock(dataMutex);
 			curve = 0;
@@ -2583,6 +2740,7 @@ struct SampleJockey : Module {
 				storedLevelDb[s] = 0.f;
 				storedPan[s] = 0.f;
 				samplePaths[s].clear();
+				sampleRelativePaths[s].clear();
 				for (int p = 0; p < PROCS; p++)
 					storedFx[s][p] = StoredFx();
 			}
@@ -2600,19 +2758,35 @@ struct SampleJockey : Module {
 			lastTempoDivision = -1;
 			transientActive = false;
 			transientText.clear();
-			for (int s = 0; s < SLOTS; s++)
-				paths[s] = samplePaths[s];
+			for (int s = 0; s < SLOTS; s++) {
+				absPaths[s] = samplePaths[s];
+				relPaths[s] = sampleRelativePaths[s];
+			}
 		}
 
 		// Decode outside the data lock so patch loads do not stall the
 		// audio thread; swap the finished buffers in under lock below.
 		std::shared_ptr<DecodedSample> decoded[SLOTS];
+		const std::string patchDir = sjPatchDir();
 		for (int s = 0; s < SLOTS; s++) {
-			if (!paths[s].empty()) {
+			std::vector<std::string> candidates;
+			if (!relPaths[s].empty() && !patchDir.empty())
+				candidates.push_back(sjJoin(patchDir, relPaths[s]));
+			if (!absPaths[s].empty())
+				candidates.push_back(absPaths[s]);
+			for (size_t ci = 0; ci < candidates.size(); ci++) {
+				const std::string& cand = candidates[ci];
+				if (cand.empty()) continue;
+				bool dup = false;
+				for (size_t cj = 0; cj < ci; cj++) { if (candidates[cj] == cand) { dup = true; break; } }
+				if (dup) continue;
+				if (cand.empty()) continue;
 				SampleDecodeFailure failure = SampleDecodeFailure::None;
 				std::shared_ptr<DecodedSample> buf;
-				if (decodeWavFile(paths[s], buf, failure) && buf)
+				if (decodeWavFile(cand, buf, failure) && buf) {
 					decoded[s] = buf;
+					break;
+				}
 			}
 		}
 
