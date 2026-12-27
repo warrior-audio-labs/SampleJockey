@@ -2823,7 +2823,48 @@ struct ReadOnlyTextField : ui::TextField {
 	void onSelectText(const SelectTextEvent& e) override {
 		(void) e;
 	}
+
+	// Read-only status display: never become Rack's selected widget, because
+	// while a ui::TextField is selected RackAccess disables its keyboard
+	// commands, including Command+Enter for the module menu.
+	void onButton(const ButtonEvent& e) override {
+		if (e.button == GLFW_MOUSE_BUTTON_LEFT) {
+			// Consuming with a NULL target makes EventState clear selectedWidget.
+			e.consume(NULL);
+			return;
+		}
+		if (e.button == GLFW_MOUSE_BUTTON_RIGHT && e.action == GLFW_PRESS) {
+			// Right-clicking a read-only status display opens the module menu.
+			if (ModuleWidget* mw = getAncestorOfType<ModuleWidget>()) {
+				if (mw->module) {
+					mw->createContextMenu();
+					e.consume(this);
+					return;
+				}
+			}
+		}
+		ui::TextField::onButton(e);
+	}
+
+	void onSelectKey(const SelectKeyEvent& e) override {
+		// If this field was selected earlier, restore the module menu shortcut.
+		bool menuKey = e.isKeyCommand(GLFW_KEY_ENTER, RACK_MOD_CTRL)
+			|| e.isKeyCommand(GLFW_KEY_KP_ENTER, RACK_MOD_CTRL);
+#if defined ARCH_MAC
+		menuKey = menuKey || e.isKeyCommand(GLFW_KEY_ENTER, GLFW_MOD_CONTROL)
+			|| e.isKeyCommand(GLFW_KEY_KP_ENTER, GLFW_MOD_CONTROL);
+#endif
+		if (e.action == GLFW_PRESS && menuKey) {
+			APP->event->setSelectedWidget(NULL);
+			if (ModuleWidget* mw = getAncestorOfType<ModuleWidget>())
+				mw->createContextMenu();
+			e.consume(this);
+			return;
+		}
+		ui::TextField::onSelectKey(e);
+	}
 };
+
 
 struct SampleJockeyWidget : ModuleWidget {
 	ReadOnlyTextField* statusField = NULL;
