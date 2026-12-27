@@ -15,6 +15,24 @@
 #include <fstream>
 #include <cstdint>
 
+// Standard module-menu shortcut fallback for keyboard/RackAccess users.
+// RackAccess normally handles Command+Enter (Control+Enter on macOS); if its
+// key hook is inactive or throws while building a menu, Rack's own key
+// dispatch reaches the module widget and opens the same context menu.
+static bool warriorIsModuleMenuKey(int key, int mods, int action) {
+	if (action != GLFW_PRESS || (key != GLFW_KEY_ENTER && key != GLFW_KEY_KP_ENTER))
+		return false;
+	int m = mods & RACK_MOD_MASK;
+	if (m == RACK_MOD_CTRL)
+		return true;
+#if defined ARCH_MAC
+	if (m == GLFW_MOD_CONTROL)
+		return true;
+#endif
+	return false;
+}
+
+
 static float sanitizef(float x) {
 	return std::isfinite(x) ? x : 0.f;
 }
@@ -2298,14 +2316,22 @@ struct SampleJockey : Module {
 	}
 
 	std::string loadMenuLabel(int s) {
-		std::lock_guard<std::recursive_mutex> lock(dataMutex);
+		std::shared_ptr<DecodedSample> buf;
+		std::string relPath;
+		std::string absPath;
+		{
+			std::lock_guard<std::recursive_mutex> lock(dataMutex);
+			buf = sampleBuffers[s];
+			relPath = sampleRelativePaths[s];
+			absPath = samplePaths[s];
+		}
 		char prefix[32];
 		std::snprintf(prefix, sizeof(prefix), "Slot %02d: ", s + 1);
-		auto buf = sampleBuffers[s];
 		if (buf && buf->loaded())
 			return string::f("%s%s (replace...)", prefix, buf->name.c_str());
-		if (!samplePaths[s].empty() || !sampleRelativePaths[s].empty())
-			return string::f("%s%s (missing...)", prefix, basenameOf(missingSampleName(s)).c_str());
+		std::string missing = !relPath.empty() ? sjBasename(relPath) : (!absPath.empty() ? sjBasename(absPath) : std::string());
+		if (!missing.empty())
+			return string::f("%s%s (missing...)", prefix, missing.c_str());
 		return string::f("%sLoad sample...", prefix);
 	}
 
@@ -3058,7 +3084,26 @@ struct SampleJockeyWidget : ModuleWidget {
 		APP->history->push(h);
 	}
 
-	void appendContextMenu(Menu* menu) override {
+		void onSelectKey(const SelectKeyEvent& e) override {
+		if (warriorIsModuleMenuKey(e.key, e.mods, e.action)) {
+			DEBUG("SJDEBUG fallback onSelectKey module menu");
+			createContextMenu();
+			e.consume(this);
+			return;
+		}
+		ModuleWidget::onSelectKey(e);
+	}
+	void onHoverKey(const HoverKeyEvent& e) override {
+		if (warriorIsModuleMenuKey(e.key, e.mods, e.action)) {
+			DEBUG("SJDEBUG fallback onHoverKey module menu");
+			createContextMenu();
+			e.consume(this);
+			return;
+		}
+		ModuleWidget::onHoverKey(e);
+	}
+
+void appendContextMenu(Menu* menu) override {
 		SampleJockey* m = dynamic_cast<SampleJockey*>(module);
 		if (!m)
 			return;
@@ -3134,24 +3179,19 @@ struct SampleJockeyWidget : ModuleWidget {
 				}
 			}));
 		};
-		checklist("Group Crossfader Curve", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->curve; }, [=](int v) {
-			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+		checklist("Group Crossfader Curve", [=]() { return m->curve; }, [=](int v) {
 			m->curve = v;
 		}, {"Linear", "Logarithmic", "Cut"});
-		checklist("Pan Law", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->panLaw; }, [=](int v) {
-			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+		checklist("Pan Law", [=]() { return m->panLaw; }, [=](int v) {
 			m->panLaw = v;
 		}, {"Linear", "-3 dB", "-6 dB"});
-		checklist("Poly Routing", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->polyRouting; }, [=](int v) {
-			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+		checklist("Poly Routing", [=]() { return m->polyRouting; }, [=](int v) {
 			m->polyRouting = v;
 		}, {"Distribute", "Broadcast"});
-		checklist("Group Toggle Mode", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->groupToggleMode; }, [=](int v) {
-			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+		checklist("Group Toggle Mode", [=]() { return m->groupToggleMode; }, [=](int v) {
 			m->groupToggleMode = v;
 		}, {"Exclusive", "Independent"});
-		checklist("Loop Sync Pitch", [=]() { std::lock_guard<std::recursive_mutex> l(m->dataMutex); return m->loopSyncPitchMode; }, [=](int v) {
-			std::lock_guard<std::recursive_mutex> l(m->dataMutex);
+		checklist("Loop Sync Pitch", [=]() { return m->loopSyncPitchMode; }, [=](int v) {
 			m->loopSyncPitchMode = v;
 		}, {"Tempo Rate Only", "Transpose at Sync"});
 		menu->addChild(createSubmenuItem("Trigger Groups", "", [=](Menu* sub) {
@@ -3159,11 +3199,9 @@ struct SampleJockeyWidget : ModuleWidget {
 				sub->addChild(createSubmenuItem(string::f("Trigger Group %d", g + 1), "", [=](Menu* sub2) {
 					for (int s = 0; s < 16; s++) {
 						sub2->addChild(createCheckMenuItem(string::f("Slot %d", s + 1), "", [=]() {
-							std::lock_guard<std::recursive_mutex> l(m->dataMutex);
 							return (m->groupMask[s] >> g) & 1;
 						}, [=]() {
 							withHistory(m, [=]() {
-								std::lock_guard<std::recursive_mutex> l(m->dataMutex);
 								m->groupMask[s] ^= (1 << g);
 							});
 						}));
