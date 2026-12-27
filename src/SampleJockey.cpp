@@ -2848,12 +2848,12 @@ struct ReadOnlyTextField : ui::TextField {
 
 	void onSelectKey(const SelectKeyEvent& e) override {
 		// If this field was selected earlier, restore the module menu shortcut.
-		bool menuKey = e.isKeyCommand(GLFW_KEY_ENTER, RACK_MOD_CTRL)
-			|| e.isKeyCommand(GLFW_KEY_KP_ENTER, RACK_MOD_CTRL);
+		bool menuKey = (e.key == GLFW_KEY_ENTER || e.key == GLFW_KEY_KP_ENTER)
+			&& ((e.mods & RACK_MOD_MASK) == RACK_MOD_CTRL
 #if defined ARCH_MAC
-		menuKey = menuKey || e.isKeyCommand(GLFW_KEY_ENTER, GLFW_MOD_CONTROL)
-			|| e.isKeyCommand(GLFW_KEY_KP_ENTER, GLFW_MOD_CONTROL);
+				|| (e.mods & RACK_MOD_MASK) == GLFW_MOD_CONTROL
 #endif
+			);
 		if (e.action == GLFW_PRESS && menuKey) {
 			APP->event->setSelectedWidget(NULL);
 			if (ModuleWidget* mw = getAncestorOfType<ModuleWidget>())
