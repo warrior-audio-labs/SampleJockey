@@ -2319,11 +2319,13 @@ struct SampleJockey : Module {
 		std::shared_ptr<DecodedSample> buf;
 		std::string relPath;
 		std::string absPath;
-		{
+		try {
 			std::lock_guard<std::recursive_mutex> lock(dataMutex);
 			buf = sampleBuffers[s];
 			relPath = sampleRelativePaths[s];
 			absPath = samplePaths[s];
+		} catch (...) {
+			// Never throw into menu building (RackAccess catches exceptions).
 		}
 		char prefix[32];
 		std::snprintf(prefix, sizeof(prefix), "Slot %02d: ", s + 1);
@@ -2336,9 +2338,13 @@ struct SampleJockey : Module {
 	}
 
 	bool slotEmptyForClear(int s) {
-		std::lock_guard<std::recursive_mutex> lock(dataMutex);
-		bool loaded = sampleBuffers[s] && sampleBuffers[s]->loaded();
-		return !loaded && samplePaths[s].empty() && sampleRelativePaths[s].empty();
+		try {
+			std::lock_guard<std::recursive_mutex> lock(dataMutex);
+			bool loaded = sampleBuffers[s] && sampleBuffers[s]->loaded();
+			return !loaded && samplePaths[s].empty() && sampleRelativePaths[s].empty();
+		} catch (...) {
+			return false;
+		}
 	}
 
 	void loadSampleFromDialog(int slot, const std::string& path) {
